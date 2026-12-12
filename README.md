@@ -1,13 +1,25 @@
 # Earthquake-Data-FE
 
-## Past Day demo
+## Live demo
+
+[Open Earthquake Visualizer](https://earthquake-visualizer-sand-two.vercel.app/)
+
+Select **Load past day** to plot earthquakes reported by the USGS in the last
+24 hours. The table shows location, magnitude, coordinates, and depth. Drag
+the globe to explore the markers. The browser fetches the live GeoJSON feed
+directly, so the demo runs without an account or backend.
 
 Serve the `public` directory with any static HTTP server. For example, run
 `python -m http.server 8000 --directory public` from the repository root.
-Open `http://localhost:8000` and select **Load past day**. The globe and results
-table use the live USGS GeoJSON feed directly. The globe requires WebGL.
+Open `http://localhost:8000` and select **Load past day**. The globe requires
+WebGL. The table also works in browsers without WebGL.
 
-The notes below describe the original full-stack project.
+## Original project
+
+I started this project to practice full-stack development, user authentication,
+third-party APIs, and Three.js. The [companion Express and PostgreSQL repo](https://github.com/bbrad3/Earthquake-Data-BE)
+contains the original backend for accounts and saved locations. The notes and
+wireframes below preserve the original full-stack design.
 
 
 ## OVERVIEW
