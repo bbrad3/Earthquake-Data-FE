@@ -34,6 +34,7 @@ function readEarthquakes(feed) {
             latitude, longitude, depth,
             place: properties.place || 'Unknown location',
             magnitude: properties.mag,
+            time: Number.isFinite(properties.time) ? properties.time : Infinity,
         }]
     })
 }

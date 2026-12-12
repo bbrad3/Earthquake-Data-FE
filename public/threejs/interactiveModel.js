@@ -3,6 +3,9 @@ import { OrbitControls } from './OrbitControls.js'
 
 const markerRadius = 1.012
 const globeFieldOfView = 41
+const markerInterval = 250
+const slowMarkerCount = 4
+const maxRevealDuration = 4500
 
 export function createGlobe(container) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
@@ -32,6 +35,8 @@ export function createGlobe(container) {
         new THREE.BufferGeometry(),
         new THREE.PointsMaterial({ color: 0xff995c, size: 0.037 }),
     )
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+    let reveal
     scene.add(markers)
     container.append(renderer.domElement)
 
@@ -50,14 +55,29 @@ export function createGlobe(container) {
 
     resize()
     new ResizeObserver(resize).observe(container)
-    renderer.setAnimationLoop(() => {
+    renderer.setAnimationLoop((timestamp) => {
+        if (reveal) {
+            reveal.start ??= timestamp
+            const elapsed = timestamp - reveal.start
+            const slowSteps = Math.min(slowMarkerCount - 1, reveal.count - 1)
+            const slowDuration = slowSteps * markerInterval
+            const remaining = reveal.count - slowSteps - 1
+            const fastDuration = Math.min(remaining * markerInterval, maxRevealDuration - slowDuration)
+            let visible = 1 + Math.min(slowSteps, Math.floor(elapsed / markerInterval))
+            if (remaining > 0 && elapsed > slowDuration) {
+                visible += Math.min(remaining, Math.floor(remaining * (elapsed - slowDuration) / fastDuration))
+            }
+            markers.geometry.setDrawRange(0, visible)
+            if (visible === reveal.count) reveal = undefined
+        }
         controls.update()
         renderer.render(scene, camera)
     })
 
     return {
         setEarthquakes(earthquakes) {
-            const positions = earthquakes.flatMap(({ latitude, longitude }) => {
+            const chronological = [...earthquakes].sort((a, b) => a.time - b.time)
+            const positions = chronological.flatMap(({ latitude, longitude }) => {
                 const lat = THREE.MathUtils.degToRad(latitude)
                 const lon = THREE.MathUtils.degToRad(longitude)
                 const horizontal = markerRadius * Math.cos(lat)
@@ -71,6 +91,9 @@ export function createGlobe(container) {
             geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
             markers.geometry.dispose()
             markers.geometry = geometry
+            const count = chronological.length
+            reveal = count > 1 && !reducedMotion.matches ? { count } : undefined
+            geometry.setDrawRange(0, reveal ? 1 : count)
         },
     }
 }
