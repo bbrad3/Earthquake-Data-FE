@@ -7,35 +7,42 @@
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <header>
+    <header class="page-header">
         <h1>Earthquake Data Visualizer</h1>
-        <p>Explore the past 24 hours of earthquakes recorded by the <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php">USGS</a>.</p>
+        <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php">USGS data</a>
     </header>
 
-    <main>
-        <figure>
-            <div id="globe" aria-label="Interactive earthquake globe"></div>
-            <figcaption id="globe-status">Drag to rotate the globe. Orange markers show earthquake locations.</figcaption>
+    <main class="workspace">
+        <figure class="globe-view">
+            <div id="globe" aria-label="Interactive earthquake globe" aria-describedby="globe-status"></div>
+            <figcaption id="globe-status">Drag to rotate <span aria-hidden="true">·</span> Orange markers show earthquakes</figcaption>
         </figure>
 
-        <section aria-labelledby="results-heading">
-            <h2 id="results-heading">Earthquakes</h2>
-            <button id="load-earthquakes" type="button">Load past day</button>
-            <p id="feed-status" role="status">Load the past day to see earthquakes.</p>
-            <div class="table-scroll">
-                <table id="results-table" hidden>
-                    <thead>
-                        <tr>
-                            <th scope="col">Location</th>
-                            <th scope="col">Magnitude</th>
-                            <th scope="col">Depth (km)</th>
-                            <th scope="col">Latitude, longitude</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
+        <details class="data-drawer" open>
+            <summary>Earthquake data</summary>
+            <div class="drawer-content">
+                <div class="data-controls">
+                    <div class="time-options" role="group" aria-label="Earthquake time range">
+                        <button type="button" data-period="day" aria-pressed="false">Past Day</button>
+                        <button type="button" data-period="week" aria-pressed="false">Past Week</button>
+                    </div>
+                    <p id="feed-status" role="status">Choose a time range to see earthquakes.</p>
+                </div>
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Earthquake results">
+                    <table id="results-table" hidden>
+                        <thead>
+                            <tr>
+                                <th scope="col">Location</th>
+                                <th scope="col">Magnitude</th>
+                                <th scope="col">Depth (km)</th>
+                                <th scope="col">Latitude, longitude</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
             </div>
-        </section>
+        </details>
     </main>
 
     <script type="module" src="./earthquakes.js"></script>

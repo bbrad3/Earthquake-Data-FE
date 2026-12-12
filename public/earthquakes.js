@@ -1,12 +1,15 @@
 import { createGlobe } from './threejs/interactiveModel.js'
 
-const feedUrl = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/all_day.geojson'
-const loadButton = document.querySelector('#load-earthquakes')
+const feedRoot = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/'
+const feedButtons = document.querySelectorAll('[data-period]')
 const status = document.querySelector('#feed-status')
 const table = document.querySelector('#results-table')
 const rows = table.querySelector('tbody')
+const tableScroll = document.querySelector('.table-scroll')
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 
+let pendingRequest
+let displayedPeriod
 let globe
 try {
     globe = createGlobe(document.querySelector('#globe'))
@@ -53,25 +56,39 @@ function renderRows(earthquakes) {
     }
     rows.replaceChildren(fragment)
     table.hidden = earthquakes.length === 0
+    tableScroll.scrollTop = 0
 }
 
-loadButton.addEventListener('click', async () => {
-    loadButton.disabled = true
-    status.textContent = 'Loading earthquakes…'
+async function showEarthquakes(period) {
+    pendingRequest?.abort()
+    const request = new AbortController()
+    pendingRequest = request
+    status.textContent = `Fetching earthquakes for the past ${period}…`
     try {
-        const response = await fetch(feedUrl)
+        const response = await fetch(`${feedRoot}all_${period}.geojson`, { signal: request.signal })
         if (!response.ok) throw new Error(`USGS returned HTTP ${response.status}`)
         const earthquakes = readEarthquakes(await response.json())
+        if (request.signal.aborted) return
+
         globe?.setEarthquakes(earthquakes)
         renderRows(earthquakes)
+        displayedPeriod = period
+        for (const button of feedButtons) {
+            button.setAttribute('aria-pressed', String(button.dataset.period === period))
+        }
         status.textContent = earthquakes.length === 0
-            ? 'No earthquakes were reported in the past day.'
-            : `${earthquakes.length} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past day.`
+            ? `No earthquakes were reported in the past ${period}.`
+            : `${number.format(earthquakes.length)} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past ${period}.`
     } catch {
-        status.textContent = table.hidden
-            ? 'Could not load the USGS feed. Try again.'
-            : 'Could not refresh the USGS feed. Showing the last loaded results.'
+        if (request.signal.aborted) return
+        status.textContent = displayedPeriod
+            ? `Could not fetch the past ${period}. Still showing the past ${displayedPeriod} results.`
+            : 'Could not fetch earthquakes from USGS. Try again.'
     } finally {
-        loadButton.disabled = false
+        if (pendingRequest === request) pendingRequest = undefined
     }
-})
+}
+
+for (const button of feedButtons) {
+    button.addEventListener('click', () => showEarthquakes(button.dataset.period))
+}
