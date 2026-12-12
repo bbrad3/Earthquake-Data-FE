@@ -2,13 +2,14 @@ import * as THREE from './three.module.js'
 import { OrbitControls } from './OrbitControls.js'
 
 const markerRadius = 1.012
+const globeFieldOfView = 41
 
 export function createGlobe(container) {
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
 
     const scene = new THREE.Scene()
-    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 20)
+    const camera = new THREE.PerspectiveCamera(globeFieldOfView, 1, 0.1, 20)
     camera.position.set(-1.6, 1.1, 2.5)
 
     const controls = new OrbitControls(camera, renderer.domElement)
@@ -23,13 +24,13 @@ export function createGlobe(container) {
     texture.anisotropy = renderer.capabilities.getMaxAnisotropy()
     const earth = new THREE.Mesh(
         new THREE.SphereGeometry(1, 64, 48),
-        new THREE.MeshBasicMaterial({ map: texture, color: 0x9bb4c8 }),
+        new THREE.MeshBasicMaterial({ map: texture, color: 0x75aeb8 }),
     )
     scene.add(earth)
 
     const markers = new THREE.Points(
         new THREE.BufferGeometry(),
-        new THREE.PointsMaterial({ color: 0xd8470c, size: 0.037 }),
+        new THREE.PointsMaterial({ color: 0xff995c, size: 0.037 }),
     )
     scene.add(markers)
     container.append(renderer.domElement)
@@ -38,8 +39,13 @@ export function createGlobe(container) {
         const { clientWidth: width, clientHeight: height } = container
         if (!width || !height) return
         camera.aspect = width / height
+        // Fit the initial globe against the shorter edge of the canvas.
+        const halfAngle = THREE.MathUtils.degToRad(globeFieldOfView / 2)
+        camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(
+            Math.tan(halfAngle) / Math.min(1, camera.aspect),
+        ))
         camera.updateProjectionMatrix()
-        renderer.setSize(width, height)
+        renderer.setSize(width, height, false)
     }
 
     resize()
