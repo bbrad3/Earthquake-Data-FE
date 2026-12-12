@@ -1,104 +1,43 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Earthquake-Data-Visualizer</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Earthquake Data Visualizer</title>
     <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-    <nav id="navbar">
-        <span class="nav-link" id="Brand-link">Earthquake Data Visualizer</span>
-        <span id="small-links">
-            <span class="nav-link" id="Signup-link">Signup</span>
-            <span class="nav-link" id="Login-link">Login</span>
-            <span class="nav-link" id="Logout-link">Logout</span>
-            <span class="nav-link" id="Profile-link">Profile</span>
-            <span class="nav-link" id="Search-link">Search</span>
-            <span class="nav-link" id="Locations-link">Locations</span>
-        </span>
-    </nav>
+    <header>
+        <h1>Earthquake Data Visualizer</h1>
+        <p>Explore the past 24 hours of earthquakes recorded by the <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php">USGS</a>.</p>
+    </header>
 
-    <div id="content">
-        <div id="container"> 
-            <!-- threejs globe --> 
-            <canvas></canvas>
-        </div>
-        <div id="show">
-            <div class="view hidden" id="profileView">
-                <div id="userInfo"></div>
-                <div id="savedLocations"></div>
+    <main>
+        <figure>
+            <div id="globe" aria-label="Interactive earthquake globe"></div>
+            <figcaption id="globe-status">Drag to rotate the globe. Orange markers show earthquake locations.</figcaption>
+        </figure>
+
+        <section aria-labelledby="results-heading">
+            <h2 id="results-heading">Earthquakes</h2>
+            <button id="load-earthquakes" type="button">Load past day</button>
+            <p id="feed-status" role="status">Load the past day to see earthquakes.</p>
+            <div class="table-scroll">
+                <table id="results-table" hidden>
+                    <thead>
+                        <tr>
+                            <th scope="col">Location</th>
+                            <th scope="col">Magnitude</th>
+                            <th scope="col">Depth (km)</th>
+                            <th scope="col">Latitude, longitude</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
             </div>
-            <div class="view hidden" id="locationsView">
-                <div id="allLocations">
-                    
-                </div>
-            </div>
-            <div class="view hidden" id="searchView">
-                <div id="searchBar">
-                    <select name="timeframe" id="timeframe">
-                        <option class="timeframeoption" value="hourly" selected>Hourly</option>
-                        <option class="timeframeoption" value="daily">Daily</option>
-                        <option class="timeframeoption" value="weekly">Weekly</option>
-                    </select>
-                    <select name="locations" id="searchLocations">
-                        <!-- fill in with js -->
-                    </select>
-                    <button id="searchBtn">Search</button>
-                </div>
-                <div id="searchResults">
-                    <!-- fill in with js -->
-                </div>
-            </div>
-        </div>
+        </section>
+    </main>
 
-        <div class="view" id="homeView"></div>
-
-        <div class="view hidden" id="signupView">
-            <form id="signupForm">
-                <input type="text" id="username-signup" placeholder="Username" required>
-    
-                <input type="email" id="email-signup" placeholder="Email" required>
-    
-                <input type="text" id="password-signup" placeholder="Password" required>
-                <button type="submit">Signup</button>
-            </form>
-        </div>
-
-        <div class="view hidden" id="loginView">
-            <form id="loginForm">
-                <input type="email" id="email-login" placeholder="Email" required>
-    
-                <input type="text" id="password-login" placeholder="Password" required>
-                <button type="submit">Login</button>
-            </form>
-        </div>
-
-        
-    </div>
-    <div class="hidden">
-        <div>Icons made by
-            <a href="https://www.flaticon.com/authors/pixel-buddha" title="Pixel Buddha">Pixel Buddha</a> from <a href="https://www.flaticon.com/" title="Flaticon">www.flaticon.com</a>
-       </div>
-       <div>Icons made by
-            <a href="https://www.flaticon.com/authors/roundicons" title="Roundicons">Roundicons</a> from <a href="https://www.flaticon.com/" title="Flaticon">www.flaticon.com</a>
-       </div>
-       <div>Icons made by
-            <a href="https://www.freepik.com" title="Freepik">Freepik</a> from <a href="https://www.flaticon.com/" title="Flaticon">www.flaticon.com</a>
-       </div>
-       <div>Icons made by
-            <a href="https://www.flaticon.com/authors/pixel-perfect" title="Pixel perfect">Pixel perfect</a> from <a href="https://www.flaticon.com/" title="Flaticon">www.flaticon.com</a>
-        </div>
-    </div>
-    
-    <!-- axios -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/axios/0.21.1/axios.min.js" integrity="sha512-bZS47S7sPOxkjU/4Bt0zrhEtWx0y0CRkhEp8IckzK+ltifIIE9EMIMTuT/mEzoIMewUINruDBIR/jJnbguonqQ==" crossorigin="anonymous"></script>
-    
-    <script src="https://threejs.org/build/three.js"></script>
-    <script src="https://threejs.org/examples/js/controls/OrbitControls.js"></script>
-    <script src="https://s3-eu-west-2.amazonaws.com/bckld/lab/loading.js"></script>
-    <script type="module" src="./threejs/interactiveModel.js"></script>
-    <script type="module" src="../app.js"></script>
+    <script type="module" src="./earthquakes.js"></script>
 </body>
 </html>
