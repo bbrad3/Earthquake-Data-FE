@@ -1,5 +1,15 @@
 # Earthquake-Data-FE
 
+## Past Day demo
+
+Serve the `public` directory with any static HTTP server. For example, run
+`python -m http.server 8000 --directory public` from the repository root.
+Open `http://localhost:8000` and select **Load past day**. The globe and results
+table use the live USGS GeoJSON feed directly. The globe requires WebGL.
+
+The notes below describe the original full-stack project.
+
+
 ## OVERVIEW
 > Web application that connects to the USGS Earthquake Catalog. The user will be able to look up earthquake data based on different time-frames or locations.
 > I am building this app to practice full-stack developement, user authorization, 3rd party API's, and play with Three.js!
