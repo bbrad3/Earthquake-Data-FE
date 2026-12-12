@@ -4,14 +4,15 @@
 
 [Open Earthquake Visualizer](https://earthquake-visualizer-sand-two.vercel.app/)
 
-Select **Load past day** to plot earthquakes reported by the USGS in the last
-24 hours. The table shows location, magnitude, coordinates, and depth. Drag
-the globe to explore the markers. The browser fetches the live GeoJSON feed
-directly, so the demo runs without an account or backend.
+Select **Past Day** or **Past Week** to plot earthquakes reported by the USGS
+in the last 24 hours or seven days. The table shows location, magnitude,
+coordinates, and depth. Drag the globe to explore the markers. The browser
+fetches the live GeoJSON feed directly, so the demo runs without an account
+or backend.
 
 Serve the `public` directory with any static HTTP server. For example, run
 `python -m http.server 8000 --directory public` from the repository root.
-Open `http://localhost:8000` and select **Load past day**. The globe requires
+Open `http://localhost:8000` and select a time range. The globe requires
 WebGL. The table also works in browsers without WebGL.
 
 ## Original project

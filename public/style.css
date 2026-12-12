@@ -155,21 +155,36 @@ summary:hover {
     font-size: 0.875rem;
 }
 
-button {
+.time-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.time-options button {
     min-height: 44px;
     padding: 0.4rem 0.85rem;
-    border: 0;
+    border: 1px solid #66818c;
     border-radius: 0.35rem;
-    background: var(--accent);
-    color: #21140e;
+    background: transparent;
+    color: var(--text);
     font: inherit;
     font-weight: 700;
     cursor: pointer;
 }
 
-button:disabled {
-    opacity: 0.65;
-    cursor: wait;
+.time-options button:hover {
+    background: #193340;
+}
+
+.time-options button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #21140e;
+}
+
+.time-options button:focus-visible {
+    outline-offset: 2px;
 }
 
 .table-scroll {
@@ -229,14 +244,7 @@ thead {
     }
 
     .data-controls {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
         padding-block: 0.35rem;
-    }
-
-    #feed-status {
-        margin: 0;
     }
 }
 
