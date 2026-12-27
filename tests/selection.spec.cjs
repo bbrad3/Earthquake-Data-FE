@@ -25,7 +25,6 @@ const cluster = Array.from({ length: 30 }, (_, index) => quake(
 ))
 const week = [...sample, ...cluster]
 const day = sample.slice(0, 2)
-const hit = '.earthquake-highlight'
 
 async function openApp(page, { failWeek = false, weekFeatures = week } = {}) {
     const feed = 'https://earthquake.usgs.gov'
@@ -58,6 +57,8 @@ async function openApp(page, { failWeek = false, weekFeatures = week } = {}) {
                             textured: Boolean(scene.children.find(object => object.isMesh).material.map.image),
                         }
                         render(scene, camera)
+                        window.onFrame?.(this.getContext())
+                        window.onFrame = undefined
                     }
                 }
             }
@@ -84,6 +85,73 @@ async function angleFrom(page, feature) {
         return window.renderedGlobe.camera.getWorldDirection(new Vector3()).negate()
             .angleTo(direction) * 180 / Math.PI
     }, coordinates(feature))
+}
+
+// Measure marker colors in one rendered frame, with the camera and reveal state that drew it.
+async function drawnMarkers(page, feature = sample[0]) {
+    return page.evaluate(async ([longitude, latitude]) => {
+        const { Vector3 } = await import('/threejs/three.module.js?original')
+        return new Promise(resolve => {
+            window.onFrame = gl => {
+                const { drawingBufferWidth: width, drawingBufferHeight: height } = gl
+                const data = new Uint8Array(width * height * 4)
+                gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data)
+                const measure = (red, green, blue) => {
+                    let count = 0
+                    let [left, right, top, bottom] = [width, -1, height, -1]
+                    for (let index = 0; index < width * height; index++) {
+                        const offset = index * 4
+                        if (data[offset] !== red || data[offset + 1] !== green || data[offset + 2] !== blue) continue
+                        const x = index % width
+                        const y = height - 1 - Math.floor(index / width)
+                        count++
+                        left = Math.min(left, x)
+                        right = Math.max(right, x)
+                        top = Math.min(top, y)
+                        bottom = Math.max(bottom, y)
+                    }
+                    return count ? { count, left, top, width: right - left + 1, height: bottom - top + 1 } : { count }
+                }
+                const { camera, markers } = window.renderedGlobe
+                const lon = longitude * Math.PI / 180
+                const lat = latitude * Math.PI / 180
+                const point = new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat),
+                    -Math.cos(lat) * Math.sin(lon)).multiplyScalar(1.012).project(camera)
+                resolve({
+                    pink: measure(0xff, 0x4f, 0xa3),
+                    orange: measure(0xff, 0x99, 0x5c),
+                    expected: { x: (point.x + 1) / 2 * width, y: (1 - point.y) / 2 * height },
+                    revealed: markers.geometry.drawRange.count,
+                })
+            }
+        })
+    }, coordinates(feature))
+}
+
+function expectPinkAtQuake({ pink, expected }) {
+    expect(pink.count).toBeGreaterThan(0)
+    // A whole square means that no other marker covers part of it.
+    expect(pink.count).toBe(pink.width * pink.height)
+    expect(Math.abs(pink.left + pink.width / 2 - expected.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(pink.top + pink.height / 2 - expected.y)).toBeLessThanOrEqual(1)
+}
+
+async function expectSelection(page, feature) {
+    const selectedRow = page.locator('tbody tr').filter({ has: page.locator('[aria-pressed="true"]') })
+    await expect(selectedRow).toHaveCount(feature ? 1 : 0)
+    if (feature) {
+        await expect(selectedRow).toContainText(feature.properties.place)
+        await expect(selectedRow).toHaveCSS('background-color', 'rgb(255, 214, 232)')
+        for (const cell of await selectedRow.locator('td, button').all()) {
+            await expect(cell).toHaveCSS('color', 'rgb(50, 20, 38)')
+        }
+        expectPinkAtQuake(await drawnMarkers(page, feature))
+    } else {
+        expect((await drawnMarkers(page)).pink.count).toBe(0)
+    }
+    expect(await page.locator('tbody tr').evaluateAll(rows =>
+        rows.filter(row => getComputedStyle(row).backgroundColor === 'rgb(255, 214, 232)').length,
+    )).toBe(feature ? 1 : 0)
 }
 
 const cameraPosition = page => page.evaluate(() => window.renderedGlobe.camera.position.toArray())
@@ -130,11 +198,11 @@ test('a second row replaces an in-flight selection and toggling it off leaves th
     await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(1)
     await expect(second).toHaveAttribute('aria-pressed', 'true')
     await expect.poll(() => angleFrom(page, destination)).toBeLessThan(0.01)
-    await expect(page.locator(hit)).toBeVisible()
+    await expectSelection(page, destination)
     const centered = await cameraPosition(page)
     await second.click()
     await expect(second).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator(hit)).toBeHidden()
+    await expectSelection(page)
     const afterClear = await cameraPosition(page)
     afterClear.forEach((coordinate, index) => expect(coordinate).toBeCloseTo(centered[index], 8))
 })
@@ -144,12 +212,10 @@ test('a successful load clears selection and a failed load preserves the old tab
     await load(page, 'Week', week.length)
     await selectControl(page, sample[0]).click()
     await load(page, 'Day', day.length)
-    await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(0)
-    await expect(page.locator(hit)).toBeHidden()
+    await expectSelection(page)
     await selectControl(page, sample[0]).click()
     await load(page, 'Week', week.length)
-    await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(0)
-    await expect(page.locator(hit)).toBeHidden()
+    await expectSelection(page)
 
     await openApp(page, { failWeek: true })
     await load(page, 'Day', day.length)
@@ -159,8 +225,8 @@ test('a successful load clears selection and a failed load preserves the old tab
     await expect(page.getByRole('status')).toContainText('Still showing the past day results.')
     await expect(page.locator('tbody tr')).toHaveCount(day.length)
     await expect(control).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator(hit)).toBeVisible()
     await expect.poll(() => angleFrom(page, sample[0])).toBeLessThan(0.01)
+    await expectSelection(page, sample[0])
 })
 
 test('selection marks the right coordinates immediately while the chronological reveal continues', async ({ page }) => {
@@ -168,25 +234,9 @@ test('selection marks the right coordinates immediately while the chronological 
     await load(page, 'Week', week.length)
     const feature = sample[0]
     await selectControl(page, feature).evaluate(button => button.click())
-    const state = await page.evaluate(async ([longitude, latitude]) => {
-        const { Vector3 } = await import('/threejs/three.module.js?original')
-        const { camera, markers } = window.renderedGlobe
-        const lon = longitude * Math.PI / 180
-        const lat = latitude * Math.PI / 180
-        const point = new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat),
-            -Math.cos(lat) * Math.sin(lon)).multiplyScalar(1.012).project(camera)
-        const highlight = document.querySelector('.earthquake-highlight')
-        return {
-            hidden: highlight.hidden,
-            count: markers.geometry.drawRange.count,
-            coordinates: [parseFloat(highlight.style.left), parseFloat(highlight.style.top)],
-            expected: [(point.x + 1) * 50, (1 - point.y) * 50],
-        }
-    }, coordinates(feature))
-    expect(state.hidden).toBe(false)
-    expect(state.count).toBeLessThan(week.length)
-    expect(state.coordinates[0]).toBeCloseTo(state.expected[0], 3)
-    expect(state.coordinates[1]).toBeCloseTo(state.expected[1], 3)
+    const state = await drawnMarkers(page, feature)
+    expectPinkAtQuake(state)
+    expect(state.revealed).toBeLessThan(week.length)
     await expect.poll(() => drawCount(page), { timeout: 6500 }).toBe(week.length)
     const firstMarker = await page.evaluate(() =>
         Array.from(window.renderedGlobe.markers.geometry.attributes.position.array.slice(0, 3)),
@@ -195,6 +245,46 @@ test('selection marks the right coordinates immediately while the chronological 
     expect(firstMarker[0]).toBeCloseTo(1.012 * Math.cos(lat) * Math.cos(lon), 5)
     expect(firstMarker[1]).toBeCloseTo(1.012 * Math.sin(lat), 5)
     expect(firstMarker[2]).toBeCloseTo(-1.012 * Math.cos(lat) * Math.sin(lon), 5)
+})
+
+test('the selected marker replaces the orange one at the same shape and size', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openApp(page, { weekFeatures: [sample[0]] })
+    await load(page, 'Week', 1)
+    const control = selectControl(page, sample[0])
+    await control.click()
+    const selected = await drawnMarkers(page)
+    expectPinkAtQuake(selected)
+    expect(selected.orange.count).toBe(0)
+    await expect(page.locator('#globe > *')).toHaveCount(1)
+    await control.click()
+    const cleared = await drawnMarkers(page)
+    expect(cleared.pink.count).toBe(0)
+    expect(cleared.orange).toEqual(selected.pink)
+})
+
+test('the selected marker stays above overlapping markers that are closer to the camera', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    await selectControl(page, sample[0]).click()
+    const centered = await drawnMarkers(page)
+    expectPinkAtQuake(centered)
+    const canvas = await page.locator('#globe canvas').boundingBox()
+    const x = canvas.x + canvas.width / 2
+    const y = canvas.y + canvas.height / 2
+    // Turn both ways so that neighbors on each side of the selection come closer than it.
+    for (const offset of [60, -120]) {
+        const before = await angleFrom(page, sample[0])
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + offset, y + offset / 2, { steps: 4 })
+        await page.mouse.up()
+        await expect.poll(async () => Math.abs(await angleFrom(page, sample[0]) - before)).toBeGreaterThan(5)
+        const turned = await drawnMarkers(page)
+        expectPinkAtQuake(turned)
+        expect(Math.abs(turned.pink.width - centered.pink.width)).toBeLessThanOrEqual(1)
+    }
 })
 
 test('reduced motion centers the globe in the click handler', async ({ page }) => {
@@ -215,7 +305,7 @@ test('reduced motion centers the globe in the click handler', async ({ page }) =
     expect(immediateAngle).toBeLessThan(0.01)
     expect(await distance(page)).toBeCloseTo(previousDistance, 8)
     expect(await drawCount(page)).toBe(week.length)
-    await expect(page.locator(hit)).toBeVisible()
+    await expectSelection(page, feature)
 })
 
 test('dragging interrupts a turn, follows the pointer and hides a quake on the far side', async ({ page }) => {
@@ -233,8 +323,9 @@ test('dragging interrupts a turn, follows the pointer and hides a quake on the f
     await page.mouse.move(x + canvas.height * 0.38, y - canvas.height * 0.12, { steps: 8 })
     await page.mouse.up()
     await expect.poll(() => angleFrom(page, feature)).toBeGreaterThan(100)
-    await expect(page.locator(hit)).toBeHidden()
+    expect((await drawnMarkers(page, feature)).pink.count).toBe(0)
     await expect(selectControl(page, feature)).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('tbody tr').first()).toHaveCSS('background-color', 'rgb(255, 214, 232)')
     await expect.poll(async () => {
         const start = await cameraPosition(page)
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
@@ -311,12 +402,12 @@ test('dragging to copy coordinates preserves the selection and highlight', async
     await page.mouse.up()
     expect(await page.evaluate(() => getSelection().toString())).toContain('57.79')
     await expect(control).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 })
-    await expect(page.locator(hit)).toBeVisible()
+    await expectSelection(page, week[0])
 
     // A stationary click still clears selection, and both keyboard activations still toggle.
     await cell.click()
     await expect(control).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator(hit)).toBeHidden()
+    await expectSelection(page)
     await control.press('Space')
     await expect(control).toHaveAttribute('aria-pressed', 'true')
     await control.press('Enter')
@@ -352,11 +443,6 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
         await selectControl(page, sample[0]).click()
         for (const drawer of ['open', 'closed']) {
             if (drawer === 'closed') await page.locator('summary').click()
-            await expect(page.locator(hit)).toBeVisible()
-            const globe = await page.locator('#globe').boundingBox()
-            const ring = await page.locator(hit).boundingBox()
-            expect(ring.x + ring.width / 2).toBeCloseTo(globe.x + globe.width / 2, 0)
-            expect(ring.y + ring.height / 2).toBeCloseTo(globe.y + globe.height / 2, 0)
             expect(await page.evaluate(() =>
                 document.documentElement.scrollWidth <= innerWidth &&
                 document.documentElement.scrollHeight <= innerHeight,
@@ -367,6 +453,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
                 return textured && position.equals(camera.position) &&
                     width === canvas.clientWidth && height === canvas.clientHeight
             })).toBe(true)
+            await expectSelection(page, sample[0])
             await page.screenshot({
                 path: testInfo.outputPath(`globe-${width}x${height}-${drawer}.jpg`),
                 quality: 90,

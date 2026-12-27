@@ -2,6 +2,7 @@ import * as THREE from './three.module.js'
 import { OrbitControls } from './OrbitControls.js'
 
 const markerRadius = 1.012
+const markerSize = 0.037
 const globeFieldOfView = 41
 const markerInterval = 250
 const slowMarkerCount = 4
@@ -50,35 +51,32 @@ export function createGlobe(container) {
 
     const markers = new THREE.Points(
         new THREE.BufferGeometry(),
-        new THREE.PointsMaterial({ color: 0xff995c, size: 0.037 }),
+        // Without marker depth, only the globe can hide the selected marker drawn afterward.
+        new THREE.PointsMaterial({ color: 0xff995c, size: markerSize, depthWrite: false }),
     )
+    const selectedPosition = new THREE.Float32BufferAttribute([0, 0, 0], 3)
+    const selectedMarker = new THREE.Points(
+        new THREE.BufferGeometry().setAttribute('position', selectedPosition),
+        new THREE.PointsMaterial({ color: 0xff4fa3, size: markerSize }),
+    )
+    selectedMarker.renderOrder = 1
+    selectedMarker.frustumCulled = false
+    selectedMarker.visible = false
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let reveal
     let selectedDirection
     let turn
-    const projected = new THREE.Vector3()
-    const highlight = document.createElement('span')
-    highlight.className = 'earthquake-highlight'
-    highlight.setAttribute('aria-hidden', 'true')
-    highlight.hidden = true
-    scene.add(markers)
-    container.append(canvas, highlight)
+    scene.add(markers, selectedMarker)
+    container.append(canvas)
     canvas.addEventListener('pointerdown', () => { turn = undefined })
-
-    function positionHighlight() {
-        // The tangent plane at the quake separates the visible surface from the far side.
-        highlight.hidden = !selectedDirection || camera.position.dot(selectedDirection) <= 1
-        if (highlight.hidden) return
-        camera.updateMatrixWorld()
-        projected.copy(selectedDirection).multiplyScalar(markerRadius).project(camera)
-        highlight.style.left = `${(projected.x + 1) * 50}%`
-        highlight.style.top = `${(1 - projected.y) * 50}%`
-    }
 
     function selectEarthquake(earthquake) {
         turn = undefined
         selectedDirection = earthquake ? earthquakeDirection(earthquake) : undefined
+        selectedMarker.visible = Boolean(selectedDirection)
         if (selectedDirection) {
+            selectedPosition.copyArray(selectedDirection.clone().multiplyScalar(markerRadius).toArray())
+            selectedPosition.needsUpdate = true
             // Discard leftover drag inertia without shifting the visible starting position.
             const start = camera.position.clone()
             controls.enableDamping = false
@@ -97,7 +95,6 @@ export function createGlobe(container) {
             }
             controls.update()
         }
-        positionHighlight()
     }
 
     function resize() {
@@ -112,7 +109,6 @@ export function createGlobe(container) {
         camera.updateProjectionMatrix()
         renderer.setSize(width, height, false)
         renderer.render(scene, camera)
-        positionHighlight()
     }
 
     resize()
@@ -149,7 +145,6 @@ export function createGlobe(container) {
             }
         }
         controls.update()
-        positionHighlight()
         renderer.render(scene, camera)
     })
 
