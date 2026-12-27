@@ -6,9 +6,26 @@ const globeFieldOfView = 41
 const markerInterval = 250
 const slowMarkerCount = 4
 const maxRevealDuration = 4500
+const turnDuration = 800
+
+function earthquakeDirection({ latitude, longitude }) {
+    const lat = THREE.MathUtils.degToRad(latitude)
+    const lon = THREE.MathUtils.degToRad(longitude)
+    return new THREE.Vector3(
+        Math.cos(lat) * Math.cos(lon),
+        Math.sin(lat),
+        -Math.cos(lat) * Math.sin(lon),
+    )
+}
 
 export function createGlobe(container) {
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
+    const canvas = document.createElement('canvas')
+    const contextOptions = { antialias: true, alpha: true, stencil: true }
+    const context = canvas.getContext('webgl2', contextOptions) ||
+        canvas.getContext('webgl', contextOptions) ||
+        canvas.getContext('experimental-webgl', contextOptions)
+    if (!context) throw new Error('WebGL is unavailable')
+    const renderer = new THREE.WebGLRenderer({ canvas, context, ...contextOptions })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
 
     const scene = new THREE.Scene()
@@ -37,8 +54,51 @@ export function createGlobe(container) {
     )
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     let reveal
+    let selectedDirection
+    let turn
+    const projected = new THREE.Vector3()
+    const highlight = document.createElement('span')
+    highlight.className = 'earthquake-highlight'
+    highlight.setAttribute('aria-hidden', 'true')
+    highlight.hidden = true
     scene.add(markers)
-    container.append(renderer.domElement)
+    container.append(canvas, highlight)
+    canvas.addEventListener('pointerdown', () => { turn = undefined })
+
+    function positionHighlight() {
+        // The tangent plane at the quake separates the visible surface from the far side.
+        highlight.hidden = !selectedDirection || camera.position.dot(selectedDirection) <= 1
+        if (highlight.hidden) return
+        camera.updateMatrixWorld()
+        projected.copy(selectedDirection).multiplyScalar(markerRadius).project(camera)
+        highlight.style.left = `${(projected.x + 1) * 50}%`
+        highlight.style.top = `${(1 - projected.y) * 50}%`
+    }
+
+    function selectEarthquake(earthquake) {
+        turn = undefined
+        selectedDirection = earthquake ? earthquakeDirection(earthquake) : undefined
+        if (selectedDirection) {
+            // Discard leftover drag inertia without shifting the visible starting position.
+            const start = camera.position.clone()
+            controls.enableDamping = false
+            controls.update()
+            controls.enableDamping = true
+            camera.position.copy(start)
+            if (reducedMotion.matches) {
+                camera.position.copy(selectedDirection).multiplyScalar(start.length())
+            } else {
+                const from = new THREE.Spherical().setFromVector3(start)
+                const to = new THREE.Spherical().setFromVector3(selectedDirection)
+                // Use the shorter azimuth change, including when crossing the date line.
+                const azimuth = THREE.MathUtils.euclideanModulo(to.theta - from.theta + Math.PI,
+                    2 * Math.PI) - Math.PI
+                turn = { from, to, azimuth }
+            }
+            controls.update()
+        }
+        positionHighlight()
+    }
 
     function resize() {
         const { clientWidth: width, clientHeight: height } = container
@@ -51,6 +111,8 @@ export function createGlobe(container) {
         ))
         camera.updateProjectionMatrix()
         renderer.setSize(width, height, false)
+        renderer.render(scene, camera)
+        positionHighlight()
     }
 
     resize()
@@ -70,23 +132,35 @@ export function createGlobe(container) {
             markers.geometry.setDrawRange(0, visible)
             if (visible === reveal.count) reveal = undefined
         }
+        if (turn) {
+            turn.start ??= timestamp
+            const progress = Math.min(1, (timestamp - turn.start) / turnDuration)
+            const distance = camera.position.length()
+            if (progress === 1 || reducedMotion.matches) {
+                camera.position.copy(selectedDirection).multiplyScalar(distance)
+                turn = undefined
+            } else {
+                const eased = progress * progress * (3 - 2 * progress)
+                camera.position.setFromSphericalCoords(
+                    distance,
+                    THREE.MathUtils.lerp(turn.from.phi, turn.to.phi, eased),
+                    turn.from.theta + turn.azimuth * eased,
+                )
+            }
+        }
         controls.update()
+        positionHighlight()
         renderer.render(scene, camera)
     })
 
     return {
+        selectEarthquake,
         setEarthquakes(earthquakes) {
+            selectEarthquake()
             const chronological = [...earthquakes].sort((a, b) => a.time - b.time)
-            const positions = chronological.flatMap(({ latitude, longitude }) => {
-                const lat = THREE.MathUtils.degToRad(latitude)
-                const lon = THREE.MathUtils.degToRad(longitude)
-                const horizontal = markerRadius * Math.cos(lat)
-                return [
-                    horizontal * Math.cos(lon),
-                    markerRadius * Math.sin(lat),
-                    -horizontal * Math.sin(lon),
-                ]
-            })
+            const positions = chronological.flatMap(earthquake =>
+                earthquakeDirection(earthquake).multiplyScalar(markerRadius).toArray(),
+            )
             const geometry = new THREE.BufferGeometry()
             geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
             markers.geometry.dispose()

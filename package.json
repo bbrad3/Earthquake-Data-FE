@@ -7,7 +7,7 @@
     "node": "24.x"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "playwright test",
     "start": "node server.js",
     "dev": "nodemon server.js"
   },
@@ -29,5 +29,8 @@
     "path": "^0.12.7",
     "replace-in-file": "^6.2.0",
     "rowdy-logger": "^1.0.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
   }
 }
