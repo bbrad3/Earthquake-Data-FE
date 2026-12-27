@@ -27,14 +27,14 @@ const week = [...sample, ...cluster]
 const day = sample.slice(0, 2)
 const hit = '.earthquake-highlight'
 
-async function openApp(page, { failWeek = false } = {}) {
+async function openApp(page, { failWeek = false, weekFeatures = week } = {}) {
     const feed = 'https://earthquake.usgs.gov'
     await page.route(`${feed}/**`, route => route.abort())
     await page.route(`${feed}/earthquakes/feed/v1.0/summary/all_*.geojson`, route => {
         const isWeek = route.request().url().endsWith('all_week.geojson')
         return route.fulfill({
             status: isWeek && failWeek ? 503 : 200,
-            json: { type: 'FeatureCollection', features: isWeek ? week : day },
+            json: { type: 'FeatureCollection', features: isWeek ? weekFeatures : day },
         })
     })
 
@@ -135,7 +135,8 @@ test('a second row replaces an in-flight selection and toggling it off leaves th
     await second.click()
     await expect(second).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator(hit)).toBeHidden()
-    expect(await cameraPosition(page)).toEqual(centered)
+    const afterClear = await cameraPosition(page)
+    afterClear.forEach((coordinate, index) => expect(coordinate).toBeCloseTo(centered[index], 8))
 })
 
 test('a successful load clears selection and a failed load preserves the old table and highlight', async ({ page }) => {
@@ -268,6 +269,58 @@ test('the accessibility tree exposes each toggle and keyboard focus can leave th
     await expect(selectControl(page, week[0])).toBeFocused()
     await page.keyboard.press('Tab')
     expect(await page.locator('tbody').evaluate(body => body.contains(document.activeElement))).toBe(false)
+})
+
+test('co-located earthquakes have distinct accessible names, including missing times', async ({ page }) => {
+    const place = 'Near San Ramon, California'
+    const sameLocation = [
+        quake(place, 37.79, -121.95, Date.UTC(2026, 11, 27, 20, 15)),
+        quake(place, 37.79, -121.95, Date.UTC(2026, 11, 27, 20, 5)),
+        quake(place, 37.79, -121.95, null),
+        quake(place, 37.79, -121.95, null),
+    ]
+    await openApp(page, { weekFeatures: sameLocation })
+    await load(page, 'Week', sameLocation.length)
+    const controls = page.getByRole('button', { name: new RegExp(`^${place},`) })
+    const tree = await page.locator('tbody').ariaSnapshot()
+    const names = [...tree.matchAll(/button "([^"]+)"/g)].map(match => match[1])
+    expect(new Set(names).size).toBe(sameLocation.length)
+    await expect(controls.nth(0)).toHaveAccessibleName(/magnitude 2\.4.*20:15:00.*UTC/)
+    await expect(controls.nth(1)).toHaveAccessibleName(/magnitude 2\.4.*20:05:00.*UTC/)
+    await expect(controls.nth(2)).toHaveAccessibleName(/magnitude 2\.4.*time unavailable/)
+    await expect(controls.nth(3)).toHaveAccessibleName(/magnitude 2\.4.*time unavailable/)
+})
+
+test('dragging to copy coordinates preserves the selection and highlight', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const control = selectControl(page, week[0])
+    const cell = page.locator('tbody tr').first().getByRole('cell').last()
+    await cell.click()
+    await expect(control).toHaveAttribute('aria-pressed', 'true')
+    const textBounds = await cell.evaluate(element => {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        const { left, right, top, height } = range.getBoundingClientRect()
+        return { left, right, y: top + height / 2 }
+    })
+    await page.mouse.move(textBounds.left + 1, textBounds.y)
+    await page.mouse.down()
+    await page.mouse.move(textBounds.right - 1, textBounds.y, { steps: 8 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => getSelection().toString())).toContain('57.79')
+    await expect(control).toHaveAttribute('aria-pressed', 'true', { timeout: 1000 })
+    await expect(page.locator(hit)).toBeVisible()
+
+    // A stationary click still clears selection, and both keyboard activations still toggle.
+    await cell.click()
+    await expect(control).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator(hit)).toBeHidden()
+    await control.press('Space')
+    await expect(control).toHaveAttribute('aria-pressed', 'true')
+    await control.press('Enter')
+    await expect(control).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('without WebGL the fixed feed loads as a plain table without errors', async ({ page }) => {

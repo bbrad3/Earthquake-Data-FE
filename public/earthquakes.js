@@ -7,6 +7,9 @@ const table = document.querySelector('#results-table')
 const rows = table.querySelector('tbody')
 const tableScroll = document.querySelector('.table-scroll')
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const dateTime = new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC',
+})
 
 let pendingRequest
 let displayedPeriod
@@ -51,19 +54,26 @@ function renderRows(earthquakes) {
     selectedControl = undefined
     tabbableControl = undefined
     earthquakeByRow = new WeakMap()
+    const nameCounts = new Map()
     const fragment = document.createDocumentFragment()
     for (const earthquake of earthquakes) {
-        const { place, magnitude, depth, latitude, longitude } = earthquake
+        const { place, magnitude, depth, latitude, longitude, time } = earthquake
         const row = document.createElement('tr')
         const coordinates = `${formatNumber(latitude)}, ${formatNumber(longitude)}`
         const location = document.createElement('td')
         row.append(location)
         if (globe) {
+            const date = new Date(time)
+            const timeLabel = Number.isFinite(date.getTime()) ? `${dateTime.format(date)} UTC` : 'time unavailable'
+            const magnitudeLabel = Number.isFinite(magnitude) ? `magnitude ${formatNumber(magnitude)}` : 'magnitude unavailable'
+            const name = `${place}, ${coordinates}, ${magnitudeLabel}, ${timeLabel}`
+            const occurrence = (nameCounts.get(name) ?? 0) + 1
+            nameCounts.set(name, occurrence)
             const control = document.createElement('button')
             control.type = 'button'
             control.className = 'earthquake-control'
             control.textContent = place
-            control.setAttribute('aria-label', `${place}, ${coordinates}`)
+            control.setAttribute('aria-label', occurrence === 1 ? name : `${name}, event ${occurrence}`)
             control.setAttribute('aria-pressed', 'false')
             control.tabIndex = tabbableControl ? -1 : 0
             tabbableControl ??= control
@@ -85,6 +95,18 @@ function renderRows(earthquakes) {
 }
 
 if (globe) {
+    let pointerStart
+    let pointerMoved = false
+    rows.addEventListener('pointerdown', ({ clientX, clientY }) => {
+        pointerStart = { clientX, clientY }
+        pointerMoved = false
+    })
+    rows.addEventListener('pointerup', ({ clientX, clientY }) => {
+        pointerMoved = pointerStart &&
+            (clientX !== pointerStart.clientX || clientY !== pointerStart.clientY)
+        pointerStart = undefined
+    })
+
     rows.addEventListener('focusin', ({ target }) => {
         if (tabbableControl === target) return
         tabbableControl.tabIndex = -1
@@ -92,9 +114,15 @@ if (globe) {
         tabbableControl = target
     })
 
-    rows.addEventListener('click', ({ target }) => {
+    rows.addEventListener('click', ({ target, detail }) => {
         const row = target.closest('tr')
+        const dragged = detail > 0 && pointerMoved
+        pointerMoved = false
         if (!row) return
+        if (dragged) {
+            const selection = document.getSelection()
+            if (selection && !selection.isCollapsed && selection.containsNode(row, true)) return
+        }
         const control = row.querySelector('.earthquake-control')
         control.focus({ preventScroll: true })
         selectedControl?.setAttribute('aria-pressed', 'false')
