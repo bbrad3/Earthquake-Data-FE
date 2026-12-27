@@ -64,6 +64,7 @@ body {
 }
 
 #globe {
+    position: relative;
     overflow: hidden;
     min-height: 0;
     cursor: grab;
@@ -77,6 +78,29 @@ body {
     display: block;
     width: 100%;
     height: 100%;
+}
+
+.earthquake-highlight {
+    position: absolute;
+    width: 2rem;
+    height: 2rem;
+    transform: translate(-50%, -50%);
+    border: 3px solid white;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px #08131d, inset 0 0 0 2px #08131d;
+    pointer-events: none;
+}
+
+.earthquake-highlight::after {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: 5px;
+    height: 5px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: white;
+    box-shadow: 0 0 0 1px #08131d;
+    content: '';
 }
 
 #globe-status {
@@ -203,6 +227,34 @@ table {
     border-spacing: 0;
     text-align: left;
     font-size: 0.82rem;
+}
+
+.earthquake-control {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 0.16em;
+    cursor: pointer;
+}
+
+.earthquake-control:focus-visible {
+    outline-offset: 2px;
+}
+
+tr:has(.earthquake-control) {
+    cursor: pointer;
+}
+
+tr:has(.earthquake-control[aria-pressed="true"]) {
+    background: #254451;
+}
+
+.earthquake-control[aria-pressed="true"] {
+    font-weight: 700;
 }
 
 th, td {

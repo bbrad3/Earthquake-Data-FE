@@ -1,0 +1,323 @@
+const { test, expect } = require('@playwright/test')
+
+function quake(place, latitude, longitude, time) {
+    return {
+        type: 'Feature',
+        properties: { place, mag: 2.4, time },
+        geometry: { type: 'Point', coordinates: [longitude, latitude, 12] },
+    }
+}
+
+// Feed order is newest first to distinguish rows from chronological markers.
+const sample = [
+    quake('Kodiak, Alaska', 57.79, -152.4, 100),
+    quake('North of Fiji', 14, 179.8, 90),
+    quake('South of Fiji', -19, 179.9, 80),
+    quake('Tonga', -21, -179.9, 70),
+    quake('South Sandwich Islands', -57, -27, 60),
+    quake('Svalbard', 82, 20, 50),
+]
+const cluster = Array.from({ length: 30 }, (_, index) => quake(
+    `Kodiak cluster ${index + 1}`,
+    57.79 + (index % 5 - 2) * 0.25,
+    -152.4 + (Math.floor(index / 5) - 3) * 0.4,
+    49 - index,
+))
+const week = [...sample, ...cluster]
+const day = sample.slice(0, 2)
+const hit = '.earthquake-highlight'
+
+async function openApp(page, { failWeek = false } = {}) {
+    const feed = 'https://earthquake.usgs.gov'
+    await page.route(`${feed}/**`, route => route.abort())
+    await page.route(`${feed}/earthquakes/feed/v1.0/summary/all_*.geojson`, route => {
+        const isWeek = route.request().url().endsWith('all_week.geojson')
+        return route.fulfill({
+            status: isWeek && failWeek ? 503 : 200,
+            json: { type: 'FeatureCollection', features: isWeek ? week : day },
+        })
+    })
+
+    // Observe the objects drawn by the real renderer without adding app test hooks.
+    await page.route(/\/three\.module\.js$/, route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `
+            import { WebGLRenderer as Renderer } from './three.module.js?original'
+            export * from './three.module.js?original'
+            export class WebGLRenderer extends Renderer {
+                constructor(options) {
+                    super(options)
+                    const render = this.render.bind(this)
+                    this.render = (scene, camera) => {
+                        window.renderedGlobe = {
+                            camera,
+                            markers: scene.children.find(object => object.isPoints),
+                            position: camera.position.clone(),
+                            width: this.domElement.width,
+                            height: this.domElement.height,
+                            textured: Boolean(scene.children.find(object => object.isMesh).material.map.image),
+                        }
+                        render(scene, camera)
+                    }
+                }
+            }
+        `,
+    }))
+    await page.goto('/')
+}
+
+function selectControl(page, feature) {
+    return page.getByRole('button', { name: new RegExp(`^${feature.properties.place},`) })
+}
+
+function coordinates(feature) {
+    return feature.geometry.coordinates.slice(0, 2)
+}
+
+async function angleFrom(page, feature) {
+    return page.evaluate(async ([longitude, latitude]) => {
+        const { Vector3 } = await import('/threejs/three.module.js?original')
+        const lon = longitude * Math.PI / 180
+        const lat = latitude * Math.PI / 180
+        const direction = new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat),
+            -Math.cos(lat) * Math.sin(lon))
+        return window.renderedGlobe.camera.getWorldDirection(new Vector3()).negate()
+            .angleTo(direction) * 180 / Math.PI
+    }, coordinates(feature))
+}
+
+const cameraPosition = page => page.evaluate(() => window.renderedGlobe.camera.position.toArray())
+const distance = page => page.evaluate(() => window.renderedGlobe.camera.position.length())
+const drawCount = page => page.evaluate(() => window.renderedGlobe.markers.geometry.drawRange.count)
+
+async function load(page, period, count) {
+    await page.getByRole('button', { name: `Past ${period}` }).click()
+    await expect(page.locator('tbody tr')).toHaveCount(count)
+}
+
+test('centers within one degree and 1.5 seconds in all quadrants and across the date line, keeping zoom', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const initialDistance = await distance(page)
+    for (const feature of sample) {
+        const control = selectControl(page, feature)
+        await control.evaluate(button => {
+            window.turnStart = performance.now()
+            button.click()
+        })
+        await expect.poll(() => angleFrom(page, feature), { timeout: 1500 }).toBeLessThan(0.01)
+        expect(await page.evaluate(() => performance.now() - window.turnStart)).toBeLessThanOrEqual(1500)
+        expect(await distance(page)).toBeCloseTo(initialDistance, 8)
+    }
+    await page.locator('#globe canvas').hover()
+    await page.mouse.wheel(0, -380)
+    await expect.poll(() => distance(page)).toBeLessThan(initialDistance)
+    const zoomed = await distance(page)
+    await selectControl(page, sample[1]).evaluate(button => button.click())
+    await expect.poll(() => angleFrom(page, sample[1])).toBeLessThan(0.01)
+    expect(await distance(page)).toBeCloseTo(zoomed, 8)
+})
+
+test('a second row replaces an in-flight selection and toggling it off leaves the camera still', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const destination = sample[1]
+    const second = selectControl(page, destination)
+    await selectControl(page, sample[0]).click()
+    await expect.poll(() => angleFrom(page, sample[0])).toBeLessThan(39)
+    expect(await angleFrom(page, sample[0])).toBeGreaterThan(2)
+    await second.evaluate(button => button.click())
+    await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(1)
+    await expect(second).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => angleFrom(page, destination)).toBeLessThan(0.01)
+    await expect(page.locator(hit)).toBeVisible()
+    const centered = await cameraPosition(page)
+    await second.click()
+    await expect(second).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator(hit)).toBeHidden()
+    expect(await cameraPosition(page)).toEqual(centered)
+})
+
+test('a successful load clears selection and a failed load preserves the old table and highlight', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    await selectControl(page, sample[0]).click()
+    await load(page, 'Day', day.length)
+    await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(0)
+    await expect(page.locator(hit)).toBeHidden()
+    await selectControl(page, sample[0]).click()
+    await load(page, 'Week', week.length)
+    await expect(page.locator('tbody [aria-pressed="true"]')).toHaveCount(0)
+    await expect(page.locator(hit)).toBeHidden()
+
+    await openApp(page, { failWeek: true })
+    await load(page, 'Day', day.length)
+    const control = selectControl(page, sample[0])
+    await control.click()
+    await page.getByRole('button', { name: 'Past Week' }).click()
+    await expect(page.getByRole('status')).toContainText('Still showing the past day results.')
+    await expect(page.locator('tbody tr')).toHaveCount(day.length)
+    await expect(control).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator(hit)).toBeVisible()
+    await expect.poll(() => angleFrom(page, sample[0])).toBeLessThan(0.01)
+})
+
+test('selection marks the right coordinates immediately while the chronological reveal continues', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const feature = sample[0]
+    await selectControl(page, feature).evaluate(button => button.click())
+    const state = await page.evaluate(async ([longitude, latitude]) => {
+        const { Vector3 } = await import('/threejs/three.module.js?original')
+        const { camera, markers } = window.renderedGlobe
+        const lon = longitude * Math.PI / 180
+        const lat = latitude * Math.PI / 180
+        const point = new Vector3(Math.cos(lat) * Math.cos(lon), Math.sin(lat),
+            -Math.cos(lat) * Math.sin(lon)).multiplyScalar(1.012).project(camera)
+        const highlight = document.querySelector('.earthquake-highlight')
+        return {
+            hidden: highlight.hidden,
+            count: markers.geometry.drawRange.count,
+            coordinates: [parseFloat(highlight.style.left), parseFloat(highlight.style.top)],
+            expected: [(point.x + 1) * 50, (1 - point.y) * 50],
+        }
+    }, coordinates(feature))
+    expect(state.hidden).toBe(false)
+    expect(state.count).toBeLessThan(week.length)
+    expect(state.coordinates[0]).toBeCloseTo(state.expected[0], 3)
+    expect(state.coordinates[1]).toBeCloseTo(state.expected[1], 3)
+    await expect.poll(() => drawCount(page), { timeout: 6500 }).toBe(week.length)
+    const firstMarker = await page.evaluate(() =>
+        Array.from(window.renderedGlobe.markers.geometry.attributes.position.array.slice(0, 3)),
+    )
+    const [lon, lat] = coordinates(week.at(-1)).map(value => value * Math.PI / 180)
+    expect(firstMarker[0]).toBeCloseTo(1.012 * Math.cos(lat) * Math.cos(lon), 5)
+    expect(firstMarker[1]).toBeCloseTo(1.012 * Math.sin(lat), 5)
+    expect(firstMarker[2]).toBeCloseTo(-1.012 * Math.cos(lat) * Math.sin(lon), 5)
+})
+
+test('reduced motion centers the globe in the click handler', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const feature = sample[3]
+    const previousDistance = await distance(page)
+    const immediateAngle = await selectControl(page, feature).evaluate(async (button, [longitude, latitude]) => {
+        const { Vector3 } = await import('/threejs/three.module.js?original')
+        const lon = longitude * Math.PI / 180
+        const lat = latitude * Math.PI / 180
+        button.click()
+        return window.renderedGlobe.camera.position.angleTo(new Vector3(
+            Math.cos(lat) * Math.cos(lon), Math.sin(lat), -Math.cos(lat) * Math.sin(lon),
+        )) * 180 / Math.PI
+    }, coordinates(feature))
+    expect(immediateAngle).toBeLessThan(0.01)
+    expect(await distance(page)).toBeCloseTo(previousDistance, 8)
+    expect(await drawCount(page)).toBe(week.length)
+    await expect(page.locator(hit)).toBeVisible()
+})
+
+test('dragging interrupts a turn, follows the pointer and hides a quake on the far side', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const feature = sample[0]
+    await selectControl(page, feature).click()
+    const canvas = await page.locator('#globe canvas').boundingBox()
+    const x = canvas.x + canvas.width * 0.4
+    const y = canvas.y + canvas.height * 0.5
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    const beforeDrag = await angleFrom(page, feature)
+    expect(beforeDrag).toBeGreaterThan(2)
+    await page.mouse.move(x + canvas.height * 0.38, y - canvas.height * 0.12, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => angleFrom(page, feature)).toBeGreaterThan(100)
+    await expect(page.locator(hit)).toBeHidden()
+    await expect(selectControl(page, feature)).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => {
+        const start = await cameraPosition(page)
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+        const end = await cameraPosition(page)
+        return Math.hypot(...start.map((value, index) => value - end[index]))
+    }).toBeLessThan(0.002)
+    expect(await angleFrom(page, feature)).toBeGreaterThan(100)
+})
+
+test('the accessibility tree exposes each toggle and keyboard focus can leave the table', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Week', week.length)
+    const tree = await page.locator('tbody').ariaSnapshot()
+    for (const feature of week) {
+        expect(tree).toContain(`button "${feature.properties.place},`)
+    }
+    await page.getByRole('button', { name: 'Past Week' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(selectControl(page, week[0])).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(selectControl(page, week[1])).toBeFocused()
+    await page.keyboard.press('End')
+    const last = selectControl(page, week.at(-1))
+    await expect(last).toBeFocused()
+    expect(await last.evaluate(button => button.matches(':focus-visible'))).toBe(true)
+    await expect(last).toHaveCSS('outline-style', 'solid')
+    await page.keyboard.press('Space')
+    await expect(last).toMatchAriaSnapshot(`- button /${week.at(-1).properties.place},/ [pressed]`)
+    await page.keyboard.press('Enter')
+    await expect(last).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('Home')
+    await expect(selectControl(page, week[0])).toBeFocused()
+    await page.keyboard.press('Tab')
+    expect(await page.locator('tbody').evaluate(body => body.contains(document.activeElement))).toBe(false)
+})
+
+test('without WebGL the fixed feed loads as a plain table without errors', async ({ page }) => {
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => {
+        if (message.type() === 'error') errors.push(message.text())
+    })
+    await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext
+        HTMLCanvasElement.prototype.getContext = function (type, ...options) {
+            return type.includes('webgl') ? null : getContext.call(this, type, ...options)
+        }
+    })
+    await openApp(page)
+    await load(page, 'Day', day.length)
+    await expect(page.getByText('The globe needs WebGL.', { exact: false })).toBeVisible()
+    await expect(page.locator('tbody').getByRole('button')).toHaveCount(0)
+    await expect(page.locator('tbody')).toContainText(day[0].properties.place)
+    expect(errors).toEqual([])
+})
+
+for (const [width, height] of [[1440, 900], [390, 844]]) {
+    test(`dense Past Week cluster is visible with the drawer open and closed at ${width} × ${height}`, async ({ page }, testInfo) => {
+        await page.setViewportSize({ width, height })
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        await openApp(page)
+        await load(page, 'Week', week.length)
+        await selectControl(page, sample[0]).click()
+        for (const drawer of ['open', 'closed']) {
+            if (drawer === 'closed') await page.locator('summary').click()
+            await expect(page.locator(hit)).toBeVisible()
+            const globe = await page.locator('#globe').boundingBox()
+            const ring = await page.locator(hit).boundingBox()
+            expect(ring.x + ring.width / 2).toBeCloseTo(globe.x + globe.width / 2, 0)
+            expect(ring.y + ring.height / 2).toBeCloseTo(globe.y + globe.height / 2, 0)
+            expect(await page.evaluate(() =>
+                document.documentElement.scrollWidth <= innerWidth &&
+                document.documentElement.scrollHeight <= innerHeight,
+            )).toBe(true)
+            await expect.poll(() => page.evaluate(() => {
+                const canvas = document.querySelector('#globe canvas')
+                const { position, camera, width, height, textured } = window.renderedGlobe
+                return textured && position.equals(camera.position) &&
+                    width === canvas.clientWidth && height === canvas.clientHeight
+            })).toBe(true)
+            await page.screenshot({
+                path: testInfo.outputPath(`globe-${width}x${height}-${drawer}.jpg`),
+                quality: 90,
+            })
+        }
+    })
+}

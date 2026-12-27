@@ -10,9 +10,13 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 
 let pendingRequest
 let displayedPeriod
+let selectedControl
+let tabbableControl
+let earthquakeByRow
 let globe
 try {
     globe = createGlobe(document.querySelector('#globe'))
+    tableScroll.removeAttribute('tabindex')
 } catch {
     document.querySelector('#globe').hidden = true
     document.querySelector('#globe-status').textContent =
@@ -44,11 +48,31 @@ function formatNumber(value) {
 }
 
 function renderRows(earthquakes) {
+    selectedControl = undefined
+    tabbableControl = undefined
+    earthquakeByRow = new WeakMap()
     const fragment = document.createDocumentFragment()
-    for (const { place, magnitude, depth, latitude, longitude } of earthquakes) {
+    for (const earthquake of earthquakes) {
+        const { place, magnitude, depth, latitude, longitude } = earthquake
         const row = document.createElement('tr')
-        for (const value of [place, formatNumber(magnitude), formatNumber(depth),
-            `${formatNumber(latitude)}, ${formatNumber(longitude)}`]) {
+        const coordinates = `${formatNumber(latitude)}, ${formatNumber(longitude)}`
+        const location = document.createElement('td')
+        row.append(location)
+        if (globe) {
+            const control = document.createElement('button')
+            control.type = 'button'
+            control.className = 'earthquake-control'
+            control.textContent = place
+            control.setAttribute('aria-label', `${place}, ${coordinates}`)
+            control.setAttribute('aria-pressed', 'false')
+            control.tabIndex = tabbableControl ? -1 : 0
+            tabbableControl ??= control
+            location.append(control)
+            earthquakeByRow.set(row, earthquake)
+        } else {
+            location.textContent = place
+        }
+        for (const value of [formatNumber(magnitude), formatNumber(depth), coordinates]) {
             const cell = document.createElement('td')
             cell.textContent = value
             row.append(cell)
@@ -58,6 +82,43 @@ function renderRows(earthquakes) {
     rows.replaceChildren(fragment)
     table.hidden = earthquakes.length === 0
     tableScroll.scrollTop = 0
+}
+
+if (globe) {
+    rows.addEventListener('focusin', ({ target }) => {
+        if (tabbableControl === target) return
+        tabbableControl.tabIndex = -1
+        target.tabIndex = 0
+        tabbableControl = target
+    })
+
+    rows.addEventListener('click', ({ target }) => {
+        const row = target.closest('tr')
+        if (!row) return
+        const control = row.querySelector('.earthquake-control')
+        control.focus({ preventScroll: true })
+        selectedControl?.setAttribute('aria-pressed', 'false')
+        selectedControl = control === selectedControl ? undefined : control
+        selectedControl?.setAttribute('aria-pressed', 'true')
+        globe.selectEarthquake(selectedControl ? earthquakeByRow.get(row) : undefined)
+    })
+
+    rows.addEventListener('keydown', event => {
+        const row = event.target.closest('tr')
+        let nextRow
+        switch (event.key) {
+            case 'ArrowDown': nextRow = row.nextElementSibling; break
+            case 'ArrowUp': nextRow = row.previousElementSibling; break
+            case 'Home': nextRow = rows.firstElementChild; break
+            case 'End': nextRow = rows.lastElementChild; break
+            default: return
+        }
+        event.preventDefault()
+        if (!nextRow) return
+        nextRow.querySelector('button').focus()
+        const overlap = table.tHead.getBoundingClientRect().bottom - nextRow.getBoundingClientRect().top
+        if (overlap > 0) tableScroll.scrollTop -= overlap
+    })
 }
 
 async function showEarthquakes(period) {

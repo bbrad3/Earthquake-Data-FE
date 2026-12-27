@@ -15,6 +15,17 @@ Serve the `public` directory with any static HTTP server. For example, run
 Open `http://localhost:8000` and select a time range. The globe requires
 WebGL. The table also works in browsers without WebGL.
 
+With WebGL, select an earthquake row to center and highlight it at the current
+zoom. Select the same row to clear the highlight. With a keyboard, Tab into the
+table, move with Up and Down or Home and End, and select or clear with Enter or
+Space. Tab leaves the table. Reduced motion centers the globe immediately.
+
+Run the tests with Node 24. They use a fixed feed in Chromium.
+
+    npm ci
+    npx playwright install chromium
+    npm test
+
 ## Original project
 
 I started this project to practice full-stack development, user authentication,
