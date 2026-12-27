@@ -335,6 +335,36 @@ test('dragging interrupts a turn, follows the pointer and hides a quake on the f
     expect(await angleFrom(page, feature)).toBeGreaterThan(100)
 })
 
+test('the selected marker hides just beyond the edge of the globe at the farthest zoom', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 1200 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const feature = quake('Gulf of Guinea', 0, 0, 100)
+    await openApp(page, { weekFeatures: [feature] })
+    await load(page, 'Week', 1)
+    await selectControl(page, feature).click()
+    const canvas = await page.locator('#globe canvas').boundingBox()
+    const x = canvas.x + canvas.width / 2
+    const y = canvas.y + canvas.height / 2
+    await page.mouse.move(x, y)
+    for (let tick = 0; tick < 20; tick++) await page.mouse.wheel(0, 100)
+    await expect.poll(() => distance(page)).toBeCloseTo(6, 8)
+
+    // At this distance, the quake's surface location passes out of view at 80.4 degrees.
+    let angle = 0
+    for (const [target, visible] of [[78, true], [85, false]]) {
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + (target - angle) / 360 * canvas.height, y, { steps: 4 })
+        await page.mouse.up()
+        await expect.poll(async () => Math.abs(await angleFrom(page, feature) - target)).toBeLessThan(0.5)
+        const { pink } = await drawnMarkers(page, feature)
+        if (visible) expect(pink.count).toBeGreaterThan(0)
+        else expect(pink.count).toBe(0)
+        await expect(page.locator('tbody tr')).toHaveCSS('background-color', 'rgb(255, 214, 232)')
+        angle = target
+    }
+})
+
 test('the accessibility tree exposes each toggle and keyboard focus can leave the table', async ({ page }) => {
     await openApp(page)
     await load(page, 'Week', week.length)

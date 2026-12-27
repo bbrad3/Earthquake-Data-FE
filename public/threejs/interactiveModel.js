@@ -51,7 +51,7 @@ export function createGlobe(container) {
 
     const markers = new THREE.Points(
         new THREE.BufferGeometry(),
-        // Without marker depth, only the globe can hide the selected marker drawn afterward.
+        // Without marker depth, orange markers cannot cover the selected marker drawn afterward.
         new THREE.PointsMaterial({ color: 0xff995c, size: markerSize, depthWrite: false }),
     )
     const selectedPosition = new THREE.Float32BufferAttribute([0, 0, 0], 3)
@@ -73,7 +73,6 @@ export function createGlobe(container) {
     function selectEarthquake(earthquake) {
         turn = undefined
         selectedDirection = earthquake ? earthquakeDirection(earthquake) : undefined
-        selectedMarker.visible = Boolean(selectedDirection)
         if (selectedDirection) {
             selectedPosition.copyArray(selectedDirection.clone().multiplyScalar(markerRadius).toArray())
             selectedPosition.needsUpdate = true
@@ -97,6 +96,12 @@ export function createGlobe(container) {
         }
     }
 
+    function render() {
+        // The raised marker can show past the globe's edge, so check the quake's surface location.
+        selectedMarker.visible = Boolean(selectedDirection) && camera.position.dot(selectedDirection) > 1
+        renderer.render(scene, camera)
+    }
+
     function resize() {
         const { clientWidth: width, clientHeight: height } = container
         if (!width || !height) return
@@ -108,7 +113,7 @@ export function createGlobe(container) {
         ))
         camera.updateProjectionMatrix()
         renderer.setSize(width, height, false)
-        renderer.render(scene, camera)
+        render()
     }
 
     resize()
@@ -145,7 +150,7 @@ export function createGlobe(container) {
             }
         }
         controls.update()
-        renderer.render(scene, camera)
+        render()
     })
 
     return {
