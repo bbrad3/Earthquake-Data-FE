@@ -1,4 +1,5 @@
 import { createGlobe } from './threejs/interactiveModel.js'
+import { connectTools, feedReady, formatNumber, readSettings, showProgress, showSelection, updateView } from './globeTools.js'
 
 const feedRoot = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/'
 const feedButtons = document.querySelectorAll('[data-period]')
@@ -6,19 +7,21 @@ const status = document.querySelector('#feed-status')
 const table = document.querySelector('#results-table')
 const rows = table.querySelector('tbody')
 const tableScroll = document.querySelector('.table-scroll')
-const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+const details = document.querySelector('#quake-details')
 const dateTime = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC',
 })
 
 let pendingRequest
 let displayedPeriod
+const playedPeriods = new Set()
 let selectedControl
 let tabbableControl
 let earthquakeByRow
 let globe
 try {
-    globe = createGlobe(document.querySelector('#globe'))
+    globe = createGlobe(document.querySelector('#globe'), readSettings(), showProgress, updateView)
+    connectTools(globe, clearSelection, replayTable)
     tableScroll.removeAttribute('tabindex')
 } catch {
     document.querySelector('#globe').hidden = true
@@ -46,12 +49,21 @@ function readEarthquakes(feed) {
     })
 }
 
-function formatNumber(value) {
-    return Number.isFinite(value) ? number.format(value) : '—'
+function clearSelection() {
+    details.hidden = true
+    selectedControl?.setAttribute('aria-pressed', 'false')
+    selectedControl = undefined
+    showSelection()
+}
+
+function replayTable() {
+    clearSelection()
+    const ordered = Array.from(rows.querySelectorAll('tr:not([hidden])'), row => earthquakeByRow.get(row))
+    globe.setEarthquakes(ordered, true)
 }
 
 function renderRows(earthquakes) {
-    selectedControl = undefined
+    clearSelection()
     tabbableControl = undefined
     earthquakeByRow = new WeakMap()
     const nameCounts = new Map()
@@ -66,7 +78,8 @@ function renderRows(earthquakes) {
             const date = new Date(time)
             const timeLabel = Number.isFinite(date.getTime()) ? `${dateTime.format(date)} UTC` : 'time unavailable'
             const magnitudeLabel = Number.isFinite(magnitude) ? `magnitude ${formatNumber(magnitude)}` : 'magnitude unavailable'
-            const name = `${place}, ${coordinates}, ${magnitudeLabel}, ${timeLabel}`
+            const depthLabel = Number.isFinite(depth) ? `depth ${formatNumber(depth)} km` : 'depth unavailable'
+            const name = `${place}, ${coordinates}, ${magnitudeLabel}, ${timeLabel}, ${depthLabel}`
             const occurrence = (nameCounts.get(name) ?? 0) + 1
             nameCounts.set(name, occurrence)
             const control = document.createElement('button')
@@ -128,7 +141,16 @@ if (globe) {
         selectedControl?.setAttribute('aria-pressed', 'false')
         selectedControl = control === selectedControl ? undefined : control
         selectedControl?.setAttribute('aria-pressed', 'true')
-        globe.selectEarthquake(selectedControl ? earthquakeByRow.get(row) : undefined)
+        const event = selectedControl && earthquakeByRow.get(row)
+        showSelection(event)
+        globe.selectEarthquake(event)
+        details.hidden = !event
+        if (event) {
+            const date = new Date(event.time)
+            const timestamp = Number.isFinite(date.getTime()) ? dateTime.format(date) + ' UTC' : 'Time unavailable'
+            const depth = Number.isFinite(event.depth) ? 'Depth ' + formatNumber(event.depth) + ' km' : 'Depth unavailable'
+            details.textContent = [timestamp, 'M ' + formatNumber(event.magnitude), depth].join(' · ')
+        }
     })
 
     rows.addEventListener('keydown', event => {
@@ -151,6 +173,7 @@ if (globe) {
 
 async function showEarthquakes(period) {
     pendingRequest?.abort()
+    globe?.finishPlayback()
     const request = new AbortController()
     pendingRequest = request
     status.textContent = `Fetching earthquakes for the past ${period}…`
@@ -160,15 +183,19 @@ async function showEarthquakes(period) {
         const earthquakes = readEarthquakes(await response.json())
         if (request.signal.aborted) return
 
-        globe?.setEarthquakes(earthquakes)
         renderRows(earthquakes)
+        if (globe) {
+            globe.setEarthquakes(earthquakes, !playedPeriods.has(period))
+            feedReady(earthquakes.length)
+            if (earthquakes.length) playedPeriods.add(period)
+        }
         displayedPeriod = period
         for (const button of feedButtons) {
             button.setAttribute('aria-pressed', String(button.dataset.period === period))
         }
         status.textContent = earthquakes.length === 0
             ? `No earthquakes were reported in the past ${period}.`
-            : `${number.format(earthquakes.length)} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past ${period}.`
+            : `${formatNumber(earthquakes.length)} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past ${period}.`
     } catch {
         if (request.signal.aborted) return
         status.textContent = displayedPeriod

@@ -14,8 +14,62 @@
 
     <main class="workspace">
         <figure class="globe-view">
-            <div id="globe" aria-label="Interactive earthquake globe" aria-describedby="globe-status"></div>
-            <figcaption id="globe-status">Drag to rotate <span aria-hidden="true">·</span> Orange markers show earthquakes</figcaption>
+            <div class="stage">
+                <div id="globe" aria-label="Interactive earthquake globe" aria-describedby="globe-status"></div>
+                <div class="globe-tools" hidden>
+                    <div id="playback" hidden>
+                        <div class="eyebrow" id="play-count"></div>
+                        <strong id="play-event"></strong>
+                        <progress aria-label="Earthquakes revealed"></progress>
+                    </div>
+                    <div id="inspection" hidden>
+                        <div class="eyebrow">Epicenter</div>
+                        <strong id="location"></strong>
+                        <div id="coordinates"></div>
+                        <div id="section" role="img" aria-label="Earthquake source depth profile" hidden>
+                            <div class="surface">Surface</div>
+                            <div class="section-scale">
+                                <span id="source"></span>
+                            </div>
+                            <div id="scale-limit"></div>
+                        </div>
+                    </div>
+                    <div class="toolbar">
+                        <button id="settings-toggle" type="button" aria-expanded="false" aria-controls="settings">Settings</button>
+                        <button id="replay" type="button" disabled>Replay</button>
+                        <button id="overview" type="button" hidden>Overview</button>
+                    </div>
+                    <form id="settings" aria-label="Globe settings" hidden>
+                        <div class="panel-title"><strong>Globe settings</strong>
+                            <button type="button" id="close-settings" aria-label="Close settings">×</button>
+                        </div>
+                        <label>Animation
+                            <select id="mode">
+                                <option value="cinematic">Cinematic</option>
+                                <option value="markers">Markers only</option>
+                                <option value="off">Off</option>
+                            </select>
+                        </label>
+                        <label>Playback speed
+                            <select id="speed">
+                                <option value="0.5">0.5×</option>
+                                <option value="1" selected>1×</option>
+                                <option value="1.5">1.5×</option>
+                                <option value="2">2×</option>
+                            </select>
+                        </label>
+                        <p id="motion-note" hidden>Device reduced motion is on.</p>
+                        <label><span class="plate-key">Plate boundaries</span> <input type="checkbox" id="plates" checked></label>
+                        <p id="plate-error" hidden>Plate boundaries unavailable.</p>
+                        <label>Terrain detail <input type="checkbox" id="terrain" checked></label>
+                        <button id="reset-settings" type="button">Reset defaults</button>
+                    </form>
+                </div>
+            </div>
+            <figcaption id="globe-status">
+                <span class="legend">Magnitude
+                    <span><i></i> &lt;3 or unknown</span><span><i></i> 3 to &lt;5</span><span><i></i> 5+</span>
+                </span></figcaption>
         </figure>
 
         <details class="data-drawer" open>
@@ -28,6 +82,7 @@
                     </div>
                     <p id="feed-status" role="status">Choose a time range to see earthquakes.</p>
                 </div>
+                <div id="quake-details" hidden></div>
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Earthquake results">
                     <table id="results-table" hidden>
                         <thead>
