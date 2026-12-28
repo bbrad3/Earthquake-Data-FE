@@ -175,9 +175,9 @@ test('flies close in all quadrants and across the date line, preserving tighter 
             window.turnStart = performance.now()
             button.click()
         })
-        await expect(page.locator('#section')).toBeVisible({ timeout: 1800 })
+        await expect(page.locator('#section')).toBeVisible({ timeout: 2600 })
         expect(await angleFrom(page, feature)).toBeLessThan(0.01)
-        expect(await page.evaluate(() => performance.now() - window.turnStart)).toBeLessThanOrEqual(1800)
+        expect(await page.evaluate(() => performance.now() - window.turnStart)).toBeLessThanOrEqual(2600)
         expect(await distance(page)).toBeCloseTo(1.16, 6)
     }
     await page.locator('#globe canvas').hover()
@@ -185,8 +185,35 @@ test('flies close in all quadrants and across the date line, preserving tighter 
     await expect.poll(() => distance(page)).toBeLessThan(1.16)
     const zoomed = await distance(page)
     await selectControl(page, sample[1]).evaluate(button => button.click())
-    await expect.poll(() => angleFrom(page, sample[1])).toBeLessThan(0.01)
+    await expect(page.locator('#section')).toBeVisible()
+    expect(await angleFrom(page, sample[1])).toBeLessThan(0.01)
     expect(await distance(page)).toBeCloseTo(zoomed, 8)
+})
+
+test('a flight between distant close-ups shows the whole globe without rushing the zoom', async ({ page }) => {
+    await openApp(page)
+    const flight = await page.evaluate(async () => {
+        const { Vector3 } = await import('/threejs/three.module.js?original')
+        const { flightPath } = await import('/threejs/playback.js')
+        const to = new Vector3(-0.5, 0, Math.sqrt(0.75))
+        const { duration, move } = flightPath(new Vector3(1.16, 0, 0), to)
+        const camera = { position: new Vector3() }
+        const steps = 400
+        const distances = Array.from({ length: steps + 1 }, (_, i) => {
+            move(camera, i / steps)
+            return camera.position.length()
+        })
+        // Relative altitude change per second is what the viewer perceives as zoom speed.
+        const zoomRates = distances.slice(1).map((distance, i) =>
+            Math.abs(Math.log((distance - 1) / (distances[i] - 1))) * steps / duration)
+        return { duration, distances, fastest: Math.max(...zoomRates), miss: camera.position.angleTo(to) }
+    })
+    expect(flight.duration).toBeLessThanOrEqual(2)
+    expect(Math.max(...flight.distances)).toBeGreaterThan(3)
+    expect(flight.fastest).toBeLessThan(4.5)
+    expect(flight.distances[0]).toBeCloseTo(1.16, 6)
+    expect(flight.distances.at(-1)).toBeCloseTo(1.16, 6)
+    expect(flight.miss).toBeLessThan(0.0001)
 })
 
 test('a second row replaces an in-flight selection and toggling it off leaves the camera still', async ({ page }) => {
@@ -505,10 +532,23 @@ test('loading and replay approach the first visible row from the current view', 
     await page.mouse.wheel(0, -300)
     await expect.poll(() => distance(page)).toBeLessThan(3.1)
     const start = await cameraPosition(page)
+    // Read the camera as playback starts, before the approach moves it.
+    await page.evaluate(() => {
+        const playback = document.querySelector('#playback')
+        new MutationObserver((_, observer) => {
+            if (playback.hidden) return
+            observer.disconnect()
+            const { camera, markers } = window.renderedGlobe
+            window.playbackStart = {
+                position: camera.position.toArray(),
+                revealed: markers.geometry.drawRange.count,
+            }
+        }).observe(playback, { attributes: true, attributeFilter: ['hidden'] })
+    })
     await load(page, 'Week', week.length)
-    expect(await drawCount(page)).toBe(0)
-    const approach = await cameraPosition(page)
-    expect(Math.hypot(...approach.map((v, i) => v - start[i]))).toBeLessThan(0.5)
+    const opening = await page.evaluate(() => window.playbackStart)
+    expect(opening.revealed).toBe(0)
+    opening.position.forEach((v, i) => expect(v).toBeCloseTo(start[i], 6))
     await selectControl(page, week[0]).click()
     await expect(page.locator('#section')).toBeVisible()
     // Simulate a table sort and a hidden row without adding filter UI.
@@ -519,13 +559,25 @@ test('loading and replay approach the first visible row from the current view', 
     const close = await cameraPosition(page)
     const firstFrame = await page.evaluate(() => {
         document.querySelector('#replay').click()
+        // Keep the frame that reveals the first event, before the camera moves on.
+        window.firstArrival = new Promise(resolve => {
+            const check = () => {
+                const { camera, markers } = window.renderedGlobe
+                if (markers.geometry.drawRange.count > 0) resolve(camera.position.toArray())
+                else requestAnimationFrame(check)
+            }
+            requestAnimationFrame(check)
+        })
         return window.renderedGlobe.camera.position.toArray()
     })
     firstFrame.forEach((v, i) => expect(v).toBeCloseTo(close[i], 7))
     await expect(page.locator('#play-event')).toContainText(week[3].properties.place)
     await expect(page.locator('#play-count')).toContainText(' / ' + (week.length - 1))
-    await expect.poll(() => drawCount(page)).toBe(1)
-    expect(await angleFrom(page, week[3])).toBeLessThan(1)
+    const arrival = await page.evaluate(() => window.firstArrival)
+    const [longitude, latitude] = coordinates(week[3]).map(value => value * Math.PI / 180)
+    const target = [Math.cos(latitude) * Math.cos(longitude), Math.sin(latitude),
+        -Math.cos(latitude) * Math.sin(longitude)]
+    arrival.forEach((v, i) => expect(v / Math.hypot(...arrival)).toBeCloseTo(target[i], 2))
 })
 
 test('the shoreline mask covers Antarctica and preserves Arctic land and sea', async ({ page }) => {

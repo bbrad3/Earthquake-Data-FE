@@ -54,7 +54,8 @@ export async function loadBoundaries() {
             void main() {
                 coords = fault;
                 horizon = dot(position, cameraPosition) - 1.0;
-                float span = min(0.036, length(cameraPosition - position) * 0.015);
+                // Keep the ribbon narrow at wide zoom, where jagged ridges would stack its glow.
+                float span = min(0.02, length(cameraPosition - position) * 0.015);
                 vec3 edge = normalize(position + across * span);
                 gl_Position = projectionMatrix * modelViewMatrix * vec4(edge, 1.0);
             }
@@ -63,6 +64,7 @@ export async function loadBoundaries() {
             varying vec2 coords;
             varying float horizon;
             void main() {
+                float closeUp = 1.0 - smoothstep(1.3, 2.8, length(cameraPosition));
                 float d = abs(coords.x);
                 float pixel = clamp(fwidth(coords.x), 0.012, 0.4);
                 float core = 1.0 - smoothstep(0.0, 1.1 * pixel, d);
@@ -70,8 +72,9 @@ export async function loadBoundaries() {
                 float rays = pow(0.5 + 0.5 * sin(phase + 1.7 * sin(phase * 0.37)), 4.0);
                 rays *= 1.0 - smoothstep(2.0, 5.0, fwidth(phase));
                 float glow = 0.48 * exp(-6.0 * d) + 0.32 * rays * pow(1.0 - min(d, 1.0), 2.0);
-                vec3 color = mix(vec3(0.86, 0.085, 0.045), vec3(1.0, 0.38, 0.23), core);
-                float opacity = mix(glow * 0.8, 0.76, core) * smoothstep(0.0, 0.035, horizon);
+                vec3 color = mix(vec3(0.60, 0.15, 0.12), vec3(0.78, 0.35, 0.27), core);
+                float opacity = mix(glow * mix(0.4, 0.75, closeUp), mix(0.56, 0.72, closeUp), core)
+                    * smoothstep(0.0, 0.035, horizon);
                 gl_FragColor = vec4(color, opacity);
             }
         `,

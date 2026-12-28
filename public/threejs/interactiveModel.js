@@ -3,7 +3,7 @@ import { OrbitControls } from './OrbitControls.js'
 import { createAtlas, loadBoundaries, surfacePoint } from './atlas.js'
 import { createMarkers, markerSize } from './markers.js'
 import {
-    arrivalTimes, cameraArc, createPulses, focusDistance, overviewDistance, smooth, startPlayback,
+    arrivalTimes, cameraArc, createPulses, flightPath, overviewDistance, startPlayback,
 } from './playback.js'
 
 const globeFieldOfView = 41
@@ -93,18 +93,12 @@ export function createGlobe(container, settings, onProgress, updateView) {
         selectedPosition.needsUpdate = true
         clearInertia()
 
-        const start = camera.position.length()
-        const target = Math.min(start, focusDistance)
-        const arc = cameraArc(camera.position, selectedDirection)
-        const separation = camera.position.angleTo(selectedDirection)
-        // Pull back between distant close-ups so the trip stays geographically legible.
-        const lift = Math.min(1.95, separation * 1.5) * Math.max(0, (overviewDistance - start) / 2)
+        const { duration, move } = flightPath(camera.position, selectedDirection)
         let elapsed = 0
         flight = seconds => {
             elapsed += seconds
-            const progress = motionEnabled() ? smooth(Math.min(elapsed / 1.12, 1)) : 1
-            const distance = THREE.MathUtils.lerp(start, target, progress) + lift * Math.sin(Math.PI * progress)
-            arc(camera, progress, distance)
+            const progress = motionEnabled() ? Math.min(elapsed / duration, 1) : 1
+            move(camera, progress)
             if (progress === 1) flight = undefined
         }
         flight(0)

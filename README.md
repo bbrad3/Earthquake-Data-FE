@@ -43,7 +43,7 @@ mask. The shoreline mask uses [Natural Earth 1:10m land](https://www.naturaleart
 from the [full-latitude land polygons](https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_10m_land.geojson).
 Contours and exaggerated relief illustrate terrain.
 
-The red glow traces Peter Bird's [PB2002 plate boundaries](https://doi.org/10.1029/2001GC000252),
+The muted red glow traces Peter Bird's [PB2002 plate boundaries](https://doi.org/10.1029/2001GC000252),
 converted by Hugo Ahlenius, Nordpil, and contributors. The local coordinate
 arrays were extracted from the [tectonicplates GeoJSON](https://github.com/fraxen/tectonicplates/blob/master/GeoJSON/PB2002_boundaries.json)
 under the [Open Data Commons Attribution License](https://opendatacommons.org/licenses/by/1.0/).

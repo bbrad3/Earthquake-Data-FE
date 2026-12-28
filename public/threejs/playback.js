@@ -2,7 +2,7 @@ import * as THREE from './three.module.js'
 import { surfacePoint } from './atlas.js'
 
 export const overviewDistance = 3.18
-export const focusDistance = 1.16
+const focusDistance = 1.16
 const opening = [0, 1.48, 2.66]
 const pulseLifetime = 0.62
 
@@ -18,6 +18,30 @@ export function cameraArc(start, end) {
     return (camera, progress, distance) => {
         camera.position.setFromSphericalCoords(distance,
             THREE.MathUtils.lerp(from.phi, to.phi, progress), from.theta + azimuth * progress)
+    }
+}
+
+// Pull back between distant close-ups so the trip stays geographically legible.
+// Easing the logarithm of altitude keeps the ground from rushing past up close,
+// and most of the turn happens while the globe is small.
+export function flightPath(from, to) {
+    const { lerp, clamp } = THREE.MathUtils
+    const start = from.length()
+    const target = Math.min(start, focusDistance)
+    const separation = from.angleTo(to)
+    const lift = Math.min(1.95, separation * 1.5) * Math.max(0, (overviewDistance - start) / 2)
+    const peak = Math.max(start, (start + target) / 2 + lift)
+    const [low, high, end] = [start, peak, target].map(distance => Math.log(distance - 1))
+    const climb = (high - low) / (2 * high - low - end || 1)
+    const arc = cameraArc(from, to)
+    return {
+        duration: 1.4 + 0.6 * Math.min(1, separation / 1.3),
+        move(camera, progress) {
+            const altitude = progress < climb
+                ? lerp(low, high, smooth(progress / climb))
+                : lerp(high, end, smooth((progress - climb) / (1 - climb)))
+            arc(camera, smooth(clamp((progress - 0.15) / 0.7, 0, 1)), 1 + Math.exp(altitude))
+        },
     }
 }
 
