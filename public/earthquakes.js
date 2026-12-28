@@ -21,7 +21,7 @@ let earthquakeByRow
 let globe
 try {
     globe = createGlobe(document.querySelector('#globe'), readSettings(), showProgress, updateView)
-    connectTools(globe, clearSelection)
+    connectTools(globe, clearSelection, replayTable)
     tableScroll.removeAttribute('tabindex')
 } catch {
     document.querySelector('#globe').hidden = true
@@ -54,6 +54,12 @@ function clearSelection() {
     selectedControl?.setAttribute('aria-pressed', 'false')
     selectedControl = undefined
     showSelection()
+}
+
+function replayTable() {
+    clearSelection()
+    const ordered = Array.from(rows.querySelectorAll('tr:not([hidden])'), row => earthquakeByRow.get(row))
+    globe.setEarthquakes(ordered, true)
 }
 
 function renderRows(earthquakes) {

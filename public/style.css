@@ -147,7 +147,8 @@ body {
     display: inline-block;
     width: 16px;
     margin: 0 6px 4px 0;
-    border-top: 2px solid #5cefd1;
+    border-top: 2px solid #ff634e;
+    box-shadow: 0 0 6px #f0382070;
 }
 
 #settings {

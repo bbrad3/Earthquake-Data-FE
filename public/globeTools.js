@@ -53,7 +53,7 @@ export function feedReady(count) {
     updateControls()
 }
 
-export function connectTools(globe, clearSelection) {
+export function connectTools(globe, clearSelection, replayTable) {
     document.querySelector('.globe-tools').hidden = false
     function showSettings(open) {
         panel.hidden = !open
@@ -88,10 +88,7 @@ export function connectTools(globe, clearSelection) {
         applySettings()
     })
     reducedMotion.addEventListener('change', updateControls)
-    replay.addEventListener('click', () => {
-        clearSelection()
-        globe.replay()
-    })
+    replay.addEventListener('click', replayTable)
     overview.addEventListener('click', () => {
         clearSelection()
         globe.overview()
@@ -101,8 +98,8 @@ export function connectTools(globe, clearSelection) {
 }
 
 export function showProgress(count, total, event) {
-    playback.hidden = !count
-    if (!count) return
+    playback.hidden = !total
+    if (!total) return
     progress.max = total
     progress.value = count
     const label = document.querySelector('#play-event')

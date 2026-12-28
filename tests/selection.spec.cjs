@@ -8,7 +8,7 @@ function quake(place, latitude, longitude, time) {
     }
 }
 
-// Feed order is newest first to distinguish rows from chronological markers.
+// Keep newest first to catch a second, independent timestamp sort on the globe.
 const sample = [
     quake('Kodiak, Alaska', 57.79, -152.4, 100),
     quake('North of Fiji', 14, 179.8, 90),
@@ -51,7 +51,7 @@ async function openApp(page, { failWeek = false, weekFeatures = week } = {}) {
                         window.renderedGlobe = {
                             camera,
                             atlas: scene.children.find(object => object.isMesh).material.uniforms,
-                            plates: scene.children.find(object => object.isLineSegments),
+                            plates: scene.getObjectByName('plate-boundaries'),
                             pulses: scene.children.find(object => object.isPoints && object.renderOrder === -1),
                             markers: scene.children.find(object => object.isPoints),
                             position: camera.position.clone(),
@@ -232,7 +232,7 @@ test('a successful load clears selection and a failed load preserves the old tab
     await expectSelection(page, sample[0])
 })
 
-test('selection ends playback and reveals the entire chronological feed', async ({ page }) => {
+test('selection ends playback and reveals the entire feed in table order', async ({ page }) => {
     await openApp(page)
     await load(page, 'Week', week.length)
     const feature = sample[0]
@@ -244,7 +244,7 @@ test('selection ends playback and reveals the entire chronological feed', async 
     const firstMarker = await page.evaluate(() =>
         Array.from(window.renderedGlobe.markers.geometry.attributes.position.array.slice(0, 3)),
     )
-    const [lon, lat] = coordinates(week.at(-1)).map(value => value * Math.PI / 180)
+    const [lon, lat] = coordinates(week[0]).map(value => value * Math.PI / 180)
     expect(firstMarker[0]).toBeCloseTo(Math.cos(lat) * Math.cos(lon), 5)
     expect(firstMarker[1]).toBeCloseTo(Math.sin(lat), 5)
     expect(firstMarker[2]).toBeCloseTo(-Math.cos(lat) * Math.sin(lon), 5)
@@ -456,7 +456,7 @@ test('dragging to copy coordinates preserves the selection and highlight', async
     await expect(control).toHaveAttribute('aria-pressed', 'false')
 })
 
-test('magnitude bins follow chronological order and details track the selected event', async ({ page }) => {
+test('magnitude bins follow table order and details track the selected event', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const features = [5, 3, 2.9, null].map((mag, index) => {
         const feature = quake('Event ' + index, 40, index * 10, 100 - index)
@@ -467,7 +467,7 @@ test('magnitude bins follow chronological order and details track the selected e
     await load(page, 'Week', features.length)
     expect(await page.evaluate(() => Array.from(
         window.renderedGlobe.markers.geometry.attributes.diameter.array,
-    ))).toEqual([7, 7, 11, 16])
+    ))).toEqual([16, 11, 7, 7])
     await selectControl(page, features[0]).click()
     await expect(page.locator('#quake-details')).toContainText('UTC · M 5 · Depth 12 km')
     await expect(page.locator('#source')).toHaveText('12 km')
@@ -482,7 +482,8 @@ test('each range plays once, replay restarts it, and selection cancels pulses', 
     await expect(page.locator('#playback')).toBeVisible()
     await load(page, 'Week', week.length)
     await expect(page.locator('#playback')).toBeVisible()
-    expect(await drawCount(page)).toBe(1)
+    await expect.poll(() => drawCount(page)).toBe(1)
+    await expect(page.locator('#play-event')).toContainText(week[0].properties.place)
     await load(page, 'Day', day.length)
     await expect(page.locator('#playback')).toBeHidden()
     expect(await drawCount(page)).toBe(day.length)
@@ -498,7 +499,51 @@ test('each range plays once, replay restarts it, and selection cancels pulses', 
     expect(await drawCount(page)).toBe(day.length)
 })
 
-test('large feeds settle before the final arrivals, and a failed load can autoplay on retry', async ({ page }) => {
+test('loading and replay approach the first visible row from the current view', async ({ page }) => {
+    await openApp(page)
+    await page.locator('#globe canvas').hover()
+    await page.mouse.wheel(0, -300)
+    await expect.poll(() => distance(page)).toBeLessThan(3.1)
+    const start = await cameraPosition(page)
+    await load(page, 'Week', week.length)
+    expect(await drawCount(page)).toBe(0)
+    const approach = await cameraPosition(page)
+    expect(Math.hypot(...approach.map((v, i) => v - start[i]))).toBeLessThan(0.5)
+    await selectControl(page, week[0]).click()
+    await expect(page.locator('#section')).toBeVisible()
+    // Simulate a table sort and a hidden row without adding filter UI.
+    await page.locator('tbody').evaluate(body => {
+        body.rows[0].hidden = true
+        body.prepend(body.rows[3])
+    })
+    const close = await cameraPosition(page)
+    const firstFrame = await page.evaluate(() => {
+        document.querySelector('#replay').click()
+        return window.renderedGlobe.camera.position.toArray()
+    })
+    firstFrame.forEach((v, i) => expect(v).toBeCloseTo(close[i], 7))
+    await expect(page.locator('#play-event')).toContainText(week[3].properties.place)
+    await expect(page.locator('#play-count')).toContainText(' / ' + (week.length - 1))
+    await expect.poll(() => drawCount(page)).toBe(1)
+    expect(await angleFrom(page, week[3])).toBeLessThan(1)
+})
+
+test('the shoreline mask covers Antarctica and preserves Arctic land and sea', async ({ page }) => {
+    await openApp(page)
+    await expect.poll(() => page.evaluate(() => {
+        const image = window.renderedGlobe?.atlas.coast.value.image
+        if (!image?.src.endsWith('/land.png')) return []
+        const context = document.createElement('canvas').getContext('2d')
+        return [[0, -89], [100, 67], [0, 67]].map(([lon, lat]) => {
+            const x = Math.floor((lon + 180) / 360 * image.width)
+            const y = Math.floor((90 - lat) / 180 * image.height)
+            context.drawImage(image, x, y, 1, 1, 0, 0, 1, 1)
+            return context.getImageData(0, 0, 1, 1).data[0]
+        })
+    })).toEqual([255, 255, 0])
+})
+
+test('large feeds keep rotating through the final arrivals and a failed load can autoplay on retry', async ({ page }) => {
     const large = Array.from({ length: 2000 }, (_, i) => quake('Event ' + i, 10, i % 160, i))
     await openApp(page, { weekFeatures: large })
     await page.route('**/all_week.geojson', route => route.fulfill({ status: 503 }), { times: 1 })
@@ -506,13 +551,18 @@ test('large feeds settle before the final arrivals, and a failed load can autopl
     await expect(page.locator('#feed-status')).toContainText('Could not fetch')
     await load(page, 'Week', large.length)
     await expect(page.locator('#playback')).toBeVisible()
-    await expect.poll(() => drawCount(page), { timeout: 12000, intervals: [150] }).toBeGreaterThan(1250)
-    const settled = await cameraPosition(page)
+    const times = await page.evaluate(() => Array.from(window.renderedGlobe.pulses.geometry.attributes.arrival.array))
+    const gaps = times.slice(1).map((time, i) => time - times[i])
+    expect(gaps.slice(0, 5)).toEqual([...gaps.slice(0, 5)].sort((a, b) => b - a))
+    expect(gaps[2]).toBeGreaterThan(0.8)
+    expect(gaps[100]).toBeGreaterThan(gaps[1000])
+    await expect.poll(() => drawCount(page), { timeout: 17000, intervals: [150] }).toBeGreaterThan(900)
+    const turning = await cameraPosition(page)
     expect(await drawCount(page)).toBeLessThan(large.length)
     await expect(page.locator('#playback')).toBeHidden()
     expect(await drawCount(page)).toBe(large.length)
     const final = await cameraPosition(page)
-    final.forEach((coordinate, i) => expect(coordinate).toBeCloseTo(settled[i], 6))
+    expect(Math.hypot(...final.map((coordinate, i) => coordinate - turning[i]))).toBeGreaterThan(0.25)
 })
 
 test('globe preferences persist, update the layers and reset on mobile', async ({ page }) => {

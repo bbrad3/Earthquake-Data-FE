@@ -13,37 +13,73 @@ export function surfacePoint({ latitude, longitude }) {
 export async function loadBoundaries() {
     const response = await fetch(new URL('../assets/plate-boundaries.json', import.meta.url))
     if (!response.ok) throw new Error('Plate boundaries unavailable')
+    // A ribbon on either side of each boundary carries both the fissure and its
+    // falloff. Distance along the line anchors individual rays to the map.
     const positions = []
+    const offsets = []
+    const indices = []
     for (const line of await response.json()) {
-        let previous
-        for (const [longitude, latitude] of line) {
-            const point = surfacePoint({ latitude, longitude })
-            if (previous) positions.push(previous, point)
-            previous = point
-        }
+        const points = line.map(([longitude, latitude]) => surfacePoint({ longitude, latitude }))
+        let distance = 0
+        points.forEach((point, i) => {
+            const previous = points[i - 1] ?? point
+            const next = points[i + 1] ?? point
+            const across = next.clone().sub(previous).cross(point).normalize()
+            const index = positions.length / 3
+            distance += point.distanceTo(previous)
+            for (const side of [-1, 1]) {
+                positions.push(point.x, point.y, point.z)
+                offsets.push(across.x * side, across.y * side, across.z * side, side, distance)
+            }
+            if (i > 0) indices.push(index - 2, index - 1, index, index, index - 1, index + 1)
+        })
     }
-    // Project onto the surface and clip at the horizon, even with raised terrain.
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    const edge = new THREE.InterleavedBuffer(new Float32Array(offsets), 5)
+    geometry.setAttribute('across', new THREE.InterleavedBufferAttribute(edge, 3, 0))
+    geometry.setAttribute('fault', new THREE.InterleavedBufferAttribute(edge, 2, 3))
+    geometry.setIndex(indices)
     const material = new THREE.ShaderMaterial({
         transparent: true,
         depthTest: false,
         depthWrite: false,
+        side: THREE.DoubleSide,
+        extensions: { derivatives: true },
         vertexShader: `
+            attribute vec3 across;
+            attribute vec2 fault;
+            varying vec2 coords;
             varying float horizon;
             void main() {
+                coords = fault;
                 horizon = dot(position, cameraPosition) - 1.0;
-                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                float span = min(0.036, length(cameraPosition - position) * 0.015);
+                vec3 edge = normalize(position + across * span);
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(edge, 1.0);
             }
         `,
         fragmentShader: `
+            varying vec2 coords;
             varying float horizon;
             void main() {
-                gl_FragColor = vec4(0.36, 0.94, 0.82, 0.72 * smoothstep(0.0, 0.05, horizon));
+                float d = abs(coords.x);
+                float pixel = clamp(fwidth(coords.x), 0.012, 0.4);
+                float core = 1.0 - smoothstep(0.0, 1.1 * pixel, d);
+                float phase = coords.y * 860.0;
+                float rays = pow(0.5 + 0.5 * sin(phase + 1.7 * sin(phase * 0.37)), 4.0);
+                rays *= 1.0 - smoothstep(2.0, 5.0, fwidth(phase));
+                float glow = 0.48 * exp(-6.0 * d) + 0.32 * rays * pow(1.0 - min(d, 1.0), 2.0);
+                vec3 color = mix(vec3(0.86, 0.085, 0.045), vec3(1.0, 0.38, 0.23), core);
+                float opacity = mix(glow * 0.8, 0.76, core) * smoothstep(0.0, 0.035, horizon);
+                gl_FragColor = vec4(color, opacity);
             }
         `,
     })
-    const lines = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(positions), material)
-    lines.renderOrder = -2
-    return lines
+    const boundaries = new THREE.Mesh(geometry, material)
+    boundaries.name = 'plate-boundaries'
+    boundaries.renderOrder = -2
+    return boundaries
 }
 
 // Packed relief channels: elevation in 64 m steps, directional hillshade, land mask.

@@ -56,7 +56,7 @@ export function createGlobe(container, settings, onProgress, updateView) {
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const motionEnabled = () => !reducedMotion.matches && settings.mode !== 'off'
-    let chronological = []
+    let count = 0
     let selectedDirection
     let playback
     let flight
@@ -65,7 +65,7 @@ export function createGlobe(container, settings, onProgress, updateView) {
     function finishPlayback() {
         playback = undefined
         pulses.visible = false
-        markers.geometry.setDrawRange(0, chronological.length)
+        markers.geometry.setDrawRange(0, count)
         onProgress(0)
     }
 
@@ -111,13 +111,13 @@ export function createGlobe(container, settings, onProgress, updateView) {
         controls.update()
     }
 
-    function replay() {
-        selectEarthquake()
-        if (!chronological.length || !motionEnabled()) return
+    function replay(events) {
+        if (!events.length || !motionEnabled()) return
         clearInertia()
+        lastFrame = undefined
         pulses.visible = true
         const times = pulses.geometry.attributes.arrival.array
-        playback = startPlayback(chronological, times, camera, markers, pulses, onProgress, settings.mode === 'cinematic')
+        playback = startPlayback(events, times, camera, markers, pulses, onProgress, settings.mode === 'cinematic')
         playback(0)
         controls.update()
     }
@@ -168,7 +168,6 @@ export function createGlobe(container, settings, onProgress, updateView) {
 
     return {
         selectEarthquake,
-        replay,
         setSettings,
         finishPlayback,
         overview() {
@@ -177,11 +176,11 @@ export function createGlobe(container, settings, onProgress, updateView) {
             camera.position.setLength(overviewDistance)
             controls.update()
         },
-        setEarthquakes(earthquakes, autoplay) {
+        setEarthquakes(events, autoplay) {
             selectEarthquake()
-            chronological = [...earthquakes].sort((a, b) => a.time - b.time)
-            const positions = chronological.flatMap(event => surfacePoint(event).toArray())
-            const diameters = chronological.map(event => markerSize(event.magnitude))
+            count = events.length
+            const positions = events.flatMap(event => surfacePoint(event).toArray())
+            const diameters = events.map(event => markerSize(event.magnitude))
             const geometry = new THREE.BufferGeometry()
             geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
             geometry.setAttribute('diameter', new THREE.Float32BufferAttribute(diameters, 1))
@@ -191,10 +190,9 @@ export function createGlobe(container, settings, onProgress, updateView) {
             pulses.geometry = new THREE.BufferGeometry()
             pulses.geometry.setAttribute('position', geometry.attributes.position)
             pulses.geometry.setAttribute('diameter', geometry.attributes.diameter)
-            pulses.geometry.setAttribute('arrival', new THREE.BufferAttribute(arrivalTimes(chronological.length), 1))
-            camera.position.setLength(overviewDistance)
+            pulses.geometry.setAttribute('arrival', new THREE.BufferAttribute(arrivalTimes(events.length), 1))
             finishPlayback()
-            if (autoplay) replay()
+            if (autoplay) replay(events)
         },
     }
 }

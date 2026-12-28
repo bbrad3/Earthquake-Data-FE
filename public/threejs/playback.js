@@ -4,7 +4,6 @@ import { surfacePoint } from './atlas.js'
 export const overviewDistance = 3.18
 export const focusDistance = 1.16
 const opening = [0, 1.48, 2.66]
-const sweepDuration = 4.8
 const pulseLifetime = 0.62
 
 export function smooth(progress) {
@@ -22,53 +21,82 @@ export function cameraArc(start, end) {
     }
 }
 
-// A cube-root time scale gives the final rush most of the events, with a
-// bounded duration even when a weekly feed contains thousands of markers.
+// Start the sweep with a beat just shorter than the third arrival. Logarithmic
+// spacing then shortens each successive interval, even for a weekly feed.
 export function arrivalTimes(count) {
     const remaining = count - opening.length
+    if (remaining <= 0) return new Float32Array(opening.slice(0, count))
+    const curve = Math.log1p(remaining) / 6
+    const span = Math.log1p(remaining * curve)
+    const duration = Math.min(8.5, 0.92 * span / Math.log1p(curve))
     return Float32Array.from({ length: count }, (_, index) => {
         if (index < opening.length) return opening[index]
-        const fraction = (index + 1 - opening.length) / remaining
-        return opening.at(-1) + Math.min(sweepDuration, 0.65 * remaining) * Math.cbrt(fraction)
+        const step = index + 1 - opening.length
+        return opening.at(-1) + duration * Math.log1p(step * curve) / span
     })
 }
 
-export function startPlayback(events, times, camera, markers, pulses, onProgress, cinematic) {
+function cameraSequence(events, times, camera) {
     const targets = events.slice(0, opening.length).map(surfacePoint)
+    const startDistance = camera.position.length()
+    const approach = cameraArc(camera.position, targets[0])
+    const firstTurn = camera.position.angleTo(targets[0])
+    const leadIn = 0.75 + firstTurn * 0.28 + Math.abs(startDistance - overviewDistance) * 0.14
     const arcs = targets.slice(1).map((point, i) => cameraArc(targets[i], point))
     const last = new THREE.Spherical().setFromVector3(targets.at(-1))
-    const sweep = times.at(-1) - opening.at(-1)
-    let elapsed = 0
-    let visible = 0
-    let oldestPulse = 0
+    const sweepStart = opening.at(-1) + 0.32
+    const sweepDuration = times.at(-1) - sweepStart
 
-    function frameCamera() {
+    function move(time) {
+        if (time < 0) {
+            const fraction = 1 + time / leadIn
+            // Pull out of a close view before most of the turn.
+            const zoom = smooth(Math.min(1, fraction * 1.35))
+            const turn = startDistance < 2 ? fraction * fraction : fraction
+            approach(camera, smooth(turn), THREE.MathUtils.lerp(startDistance, overviewDistance, zoom))
+            return
+        }
         for (let i = 0; i < arcs.length; i++) {
-            if (elapsed < opening[i + 1]) {
+            if (time < opening[i + 1]) {
                 const start = opening[i] + 0.43
-                const progress = smooth(Math.max(0, (elapsed - start) / (opening[i + 1] - start)))
+                const progress = smooth(Math.max(0, (time - start) / (opening[i + 1] - start)))
                 const lift = 0.32 * Math.sin(Math.PI * progress)
                 arcs[i](camera, progress, overviewDistance + lift)
                 return
             }
         }
-        if (events.length <= opening.length) {
+        if (time <= sweepStart || sweepDuration <= 0) {
             camera.position.copy(targets.at(-1)).multiplyScalar(overviewDistance)
             return
         }
-        // Ease to rest before the last burst of arrivals.
-        const progress = smooth(THREE.MathUtils.clamp((elapsed - opening.at(-1) - 0.28) / (sweep * 0.78), 0, 1))
-        const orbit = Math.min(1, sweep / sweepDuration)
+
+        // Integrate a steadily rising angular speed, then brake only during
+        // the final pulse. Both phases meet at the same angular velocity.
+        const t = Math.min(1, (time - sweepStart) / sweepDuration)
+        const coast = THREE.MathUtils.clamp((time - times.at(-1)) / pulseLifetime, 0, 1)
+        const travel = sweepDuration * t * t * (1 - t / 3)
+        const braking = pulseLifetime * coast * (1 - coast / 2)
+        const tilt = smooth(t) * Math.min(1, sweepDuration / 4)
         camera.position.setFromSphericalCoords(
-            overviewDistance + 0.42 * Math.sin(progress * Math.PI),
-            THREE.MathUtils.lerp(last.phi, 1.25, progress * orbit),
-            last.theta + progress * orbit * 2 * Math.PI,
+            overviewDistance + 0.36 * Math.sin(smooth(t) * Math.PI),
+            THREE.MathUtils.lerp(last.phi, 1.25, tilt),
+            last.theta + (travel + braking) * 1.28,
         )
     }
+    return { leadIn, move }
+}
+
+export function startPlayback(events, times, camera, markers, pulses, onProgress, cinematic) {
+    const sequence = cinematic ? cameraSequence(events, times, camera) : null
+    let elapsed = sequence ? -sequence.leadIn : 0
+    let visible = 0
+    let oldestPulse = 0
+    markers.geometry.setDrawRange(0, 0)
+    if (sequence) onProgress(0, events.length, events[0])
 
     return function advance(seconds) {
         elapsed += seconds
-        if (cinematic) frameCamera()
+        sequence?.move(elapsed)
         const previous = visible
         while (visible < times.length && times[visible] <= elapsed) visible++
         while (oldestPulse < visible && times[oldestPulse] + pulseLifetime < elapsed) oldestPulse++
