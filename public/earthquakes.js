@@ -6,6 +6,7 @@ const status = document.querySelector('#feed-status')
 const table = document.querySelector('#results-table')
 const rows = table.querySelector('tbody')
 const tableScroll = document.querySelector('.table-scroll')
+const details = document.querySelector('#quake-details')
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const dateTime = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC',
@@ -51,6 +52,7 @@ function formatNumber(value) {
 }
 
 function renderRows(earthquakes) {
+    details.hidden = true
     selectedControl = undefined
     tabbableControl = undefined
     earthquakeByRow = new WeakMap()
@@ -128,7 +130,15 @@ if (globe) {
         selectedControl?.setAttribute('aria-pressed', 'false')
         selectedControl = control === selectedControl ? undefined : control
         selectedControl?.setAttribute('aria-pressed', 'true')
-        globe.selectEarthquake(selectedControl ? earthquakeByRow.get(row) : undefined)
+        const event = selectedControl && earthquakeByRow.get(row)
+        globe.selectEarthquake(event)
+        details.hidden = !event
+        if (event) {
+            const date = new Date(event.time)
+            const timestamp = Number.isFinite(date.getTime()) ? dateTime.format(date) + ' UTC' : 'Time unavailable'
+            details.textContent = [timestamp, 'M ' + formatNumber(event.magnitude),
+                'Depth ' + formatNumber(event.depth) + ' km'].join(' · ')
+        }
     })
 
     rows.addEventListener('keydown', event => {

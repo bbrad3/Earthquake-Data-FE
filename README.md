@@ -26,6 +26,15 @@ Run the tests with Node 24. They use a fixed feed in Chromium.
     npx playwright install chromium
     npm test
 
+## Atlas
+
+The globe uses [GMT Earth Relief](https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html)
+(SRTM15+ v2.7, Tozer et al., 2019, six arc minutes, pixel registration).
+The local relief texture packs elevation, directional hillshade and a sea-level
+mask. Contours and exaggerated relief illustrate the terrain. Selecting a row
+plays illustrative waves whose timing and extent are independent of the event's
+physical propagation. Reduced motion skips the effect.
+
 ## Original project
 
 I started this project to practice full-stack development, user authentication,

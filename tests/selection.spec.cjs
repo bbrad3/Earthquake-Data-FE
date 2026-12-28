@@ -50,11 +50,12 @@ async function openApp(page, { failWeek = false, weekFeatures = week } = {}) {
                     this.render = (scene, camera) => {
                         window.renderedGlobe = {
                             camera,
+                            atlas: scene.children.find(object => object.isMesh).material.uniforms,
                             markers: scene.children.find(object => object.isPoints),
                             position: camera.position.clone(),
                             width: this.domElement.width,
                             height: this.domElement.height,
-                            textured: Boolean(scene.children.find(object => object.isMesh).material.map.image),
+                            textured: Boolean(scene.children.find(object => object.isMesh).material.uniforms.relief.value.image),
                         }
                         render(scene, camera)
                         window.onFrame?.(this.getContext())
@@ -119,7 +120,7 @@ async function drawnMarkers(page, feature = sample[0]) {
                     -Math.cos(lat) * Math.sin(lon)).multiplyScalar(1.012).project(camera)
                 resolve({
                     pink: measure(0xff, 0x4f, 0xa3),
-                    orange: measure(0xff, 0x99, 0x5c),
+                    orange: measure(0xff, 0xad, 0x42),
                     expected: { x: (point.x + 1) / 2 * width, y: (1 - point.y) / 2 * height },
                     revealed: markers.geometry.drawRange.count,
                 })
@@ -130,8 +131,8 @@ async function drawnMarkers(page, feature = sample[0]) {
 
 function expectPinkAtQuake({ pink, expected }) {
     expect(pink.count).toBeGreaterThan(0)
-    // A whole square means that no other marker covers part of it.
-    expect(pink.count).toBe(pink.width * pink.height)
+    // Check that the circular core is intact when markers overlap.
+    expect(pink.count).toBeGreaterThanOrEqual(0.55 * pink.width * pink.height)
     expect(Math.abs(pink.left + pink.width / 2 - expected.x)).toBeLessThanOrEqual(1)
     expect(Math.abs(pink.top + pink.height / 2 - expected.y)).toBeLessThanOrEqual(1)
 }
@@ -247,7 +248,7 @@ test('selection marks the right coordinates immediately while the chronological 
     expect(firstMarker[2]).toBeCloseTo(-1.012 * Math.cos(lat) * Math.sin(lon), 5)
 })
 
-test('the selected marker replaces the orange one at the same shape and size', async ({ page }) => {
+test('the selected marker replaces the amber one at the same shape and size', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await openApp(page, { weekFeatures: [sample[0]] })
     await load(page, 'Week', 1)
@@ -442,6 +443,44 @@ test('dragging to copy coordinates preserves the selection and highlight', async
     await expect(control).toHaveAttribute('aria-pressed', 'true')
     await control.press('Enter')
     await expect(control).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('magnitude bins follow chronological order and details track the selected event', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const features = [5, 3, 2.9, null].map((mag, index) => {
+        const feature = quake('Event ' + index, 40, index * 10, 100 - index)
+        feature.properties.mag = mag
+        return feature
+    })
+    await openApp(page, { weekFeatures: features })
+    await load(page, 'Week', features.length)
+    expect(await page.evaluate(() => Array.from(
+        window.renderedGlobe.markers.geometry.attributes.diameter.array,
+    ))).toEqual([7, 7, 11, 16])
+    await selectControl(page, features[0]).click()
+    await expect(page.locator('#quake-details')).toContainText('UTC · M 5 · Depth 12 km')
+    expect(await page.evaluate(() => window.renderedGlobe.atlas.waveTime.value)).toBe(-1)
+    await selectControl(page, features[0]).click()
+    await expect(page.locator('#quake-details')).toBeHidden()
+})
+
+test('a new selection restarts waves, clearing cancels them and a full pulse settles', async ({ page }) => {
+    await openApp(page)
+    await load(page, 'Day', day.length)
+    const waveTime = () => page.evaluate(() => window.renderedGlobe.atlas.waveTime.value)
+    const first = selectControl(page, day[0])
+    const second = selectControl(page, day[1])
+    await first.click()
+    await expect.poll(waveTime).toBeGreaterThan(0.15)
+    await second.press('Enter')
+    expect(await waveTime()).toBe(-1)
+    await expect.poll(waveTime).toBeGreaterThan(0)
+    await second.press('Space')
+    expect(await waveTime()).toBe(-1)
+    await first.click()
+    await expect.poll(waveTime).toBeGreaterThan(0)
+    await expect.poll(waveTime).toBe(-1)
+    await expectSelection(page, day[0])
 })
 
 test('without WebGL the fixed feed loads as a plain table without errors', async ({ page }) => {

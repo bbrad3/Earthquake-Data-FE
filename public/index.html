@@ -15,7 +15,10 @@
     <main class="workspace">
         <figure class="globe-view">
             <div id="globe" aria-label="Interactive earthquake globe" aria-describedby="globe-status"></div>
-            <figcaption id="globe-status">Drag to rotate <span aria-hidden="true">·</span> Orange markers show earthquakes</figcaption>
+            <figcaption id="globe-status">Drag to rotate
+                <span class="legend">Magnitude
+                    <span><i></i> &lt;3 or unknown</span><span><i></i> 3 to &lt;5</span><span><i></i> 5+</span>
+                </span></figcaption>
         </figure>
 
         <details class="data-drawer" open>
@@ -28,6 +31,7 @@
                     </div>
                     <p id="feed-status" role="status">Choose a time range to see earthquakes.</p>
                 </div>
+                <div id="quake-details" hidden></div>
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Earthquake results">
                     <table id="results-table" hidden>
                         <thead>
