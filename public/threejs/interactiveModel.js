@@ -8,7 +8,7 @@ import {
 
 const globeFieldOfView = 41
 
-export function createGlobe(container, settings, onProgress, onFocus) {
+export function createGlobe(container, settings, onProgress, updateView) {
     const canvas = document.createElement('canvas')
     const contextOptions = { antialias: true, alpha: true, stencil: true }
     const context = canvas.getContext('webgl2', contextOptions) ||
@@ -85,7 +85,6 @@ export function createGlobe(container, settings, onProgress, onFocus) {
 
     function selectEarthquake(earthquake) {
         interrupt()
-        onFocus(false)
         selectedDirection = earthquake && surfacePoint(earthquake)
         if (!selectedDirection) return
         selectedSize.setX(0, markerSize(earthquake.magnitude))
@@ -106,10 +105,7 @@ export function createGlobe(container, settings, onProgress, onFocus) {
             const progress = motionEnabled() ? smooth(Math.min(elapsed / 1.12, 1)) : 1
             const distance = THREE.MathUtils.lerp(start, target, progress) + lift * Math.sin(Math.PI * progress)
             arc(camera, progress, distance)
-            if (progress === 1) {
-                flight = undefined
-                onFocus(true)
-            }
+            if (progress === 1) flight = undefined
         }
         flight(0)
         controls.update()
@@ -139,6 +135,7 @@ export function createGlobe(container, settings, onProgress, onFocus) {
 
     function render() {
         const distance = camera.position.length()
+        updateView(distance < overviewDistance - 0.001, Boolean(flight))
         controls.rotateSpeed = Math.min(1, (distance - 1) * 0.24)
         controls.zoomSpeed = Math.min(1.4, (distance - 1) * 2.6)
         selectedMarker.visible = Boolean(selectedDirection) && camera.position.dot(selectedDirection) > 1
@@ -165,10 +162,7 @@ export function createGlobe(container, settings, onProgress, onFocus) {
         lastFrame = timestamp
         if (playback?.(seconds * settings.speed)) finishPlayback()
         flight?.(seconds)
-        const moved = controls.update()
-        if (moved && selectedDirection && !flight) {
-            onFocus(camera.position.angleTo(selectedDirection) < 0.00001 && camera.position.length() <= 1.4)
-        }
+        controls.update()
         render()
     })
 

@@ -13,6 +13,11 @@ const progress = playback.querySelector('progress')
 const inspection = document.querySelector('#inspection')
 const section = document.querySelector('#section')
 const source = document.querySelector('#source')
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
+
+export function formatNumber(value) {
+    return Number.isFinite(value) ? number.format(value) : '—'
+}
 
 export function readSettings() {
     try {
@@ -104,7 +109,7 @@ export function showProgress(count, total, event) {
     document.querySelector('#play-count').textContent =
         count.toLocaleString() + ' / ' + total.toLocaleString() + ' earthquakes'
     if (count <= 3) {
-        const magnitude = Number.isFinite(event.magnitude) ? 'M ' + event.magnitude + '  ·  ' : ''
+        const magnitude = Number.isFinite(event.magnitude) ? 'M ' + formatNumber(event.magnitude) + '  ·  ' : ''
         label.textContent = magnitude + event.place
     } else if (Number.isFinite(new Date(event.time).getTime())) {
         label.textContent = new Date(event.time).toISOString().slice(0, 16).replace('T', '  ') + ' UTC'
@@ -115,7 +120,6 @@ export function showProgress(count, total, event) {
 
 export function showSelection(event) {
     inspection.hidden = !event
-    overview.hidden = !event
     section.hidden = true
     if (!event) return
     const { latitude, longitude, place, depth } = event
@@ -131,9 +135,13 @@ export function showSelection(event) {
     section.classList.toggle('above-surface', depth < 0)
     document.querySelector('#scale-limit').textContent = (depth < 0 ? -limit : limit) + ' km'
     source.style.top = (depth < 0 ? 1 - range / limit : range / limit) * 100 + '%'
-    source.textContent = depth + ' km'
+    source.textContent = formatNumber(depth) + ' km'
+    section.setAttribute('aria-label', 'Earthquake source depth ' + source.textContent)
 }
 
-export function showProfile(centered) {
-    section.hidden = !centered || inspection.hidden || !hasDepth
+export function updateView(closeUp, flying) {
+    const hideProfile = flying || inspection.hidden || !hasDepth
+    const hideOverview = inspection.hidden && !closeUp
+    if (section.hidden !== hideProfile) section.hidden = hideProfile
+    if (overview.hidden !== hideOverview) overview.hidden = hideOverview
 }

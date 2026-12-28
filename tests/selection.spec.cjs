@@ -278,12 +278,17 @@ test('the selected marker stays above overlapping markers that are closer to the
     const y = canvas.y + canvas.height / 2
     // Turn both ways so that neighbors on each side of the selection come closer than it.
     for (const offset of [60, -120]) {
-        const before = await angleFrom(page, sample[0])
+        const before = await cameraPosition(page)
         await page.mouse.move(x, y)
         await page.mouse.down()
         await page.mouse.move(x + offset, y + offset / 2, { steps: 4 })
         await page.mouse.up()
-        await expect.poll(async () => Math.abs(await angleFrom(page, sample[0]) - before)).toBeGreaterThan(0.5)
+        // Opposite sides of the epicenter can have the same angle to it.
+        await expect.poll(async () => {
+            const after = await cameraPosition(page)
+            return Math.hypot(...after.map((value, i) => value - before[i]))
+        }).toBeGreaterThan(0.01)
+        await expect(page.locator('#section')).toBeVisible()
         const turned = await drawnMarkers(page)
         expectPinkAtQuake(turned)
         expect(Math.abs(turned.pink.width - centered.pink.width)).toBeLessThanOrEqual(1)
@@ -534,6 +539,31 @@ test('globe preferences persist, update the layers and reset on mobile', async (
     await expect(page.locator('#mode')).toHaveValue('cinematic')
     await expect.poll(() => page.evaluate(() => window.renderedGlobe.plates.visible)).toBe(true)
     await expect(page.locator('#replay')).toBeEnabled()
+})
+
+test('mobile depth and playback labels match the table and Overview survives deselection', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    const event = quake('The Geysers', 38.8, -122.8, 10)
+    event.geometry.coordinates[2] = 1.44000005722046
+    event.properties.mag = 0.72000002861023
+    await openApp(page, { weekFeatures: [event, ...day] })
+    await load(page, 'Week', 3)
+    await expect(page.locator('#play-event')).toHaveText('M 0.72 · The Geysers')
+    const control = selectControl(page, event)
+    await control.click()
+    const section = page.locator('#section')
+    await expect(section).toBeVisible()
+    await expect(page.locator('#source')).toHaveText('1.44 km')
+    await expect(section).toHaveAccessibleName(/1\.44 km/)
+    await expect(page.locator('#quake-details')).toContainText('Depth 1.44 km')
+    const panel = await page.locator('#inspection').boundingBox()
+    const label = await page.locator('#source').boundingBox()
+    expect(label.x + label.width).toBeLessThanOrEqual(panel.x + panel.width)
+    await control.click()
+    await expect(section).toBeHidden()
+    await page.locator('#overview').click({ timeout: 2000 })
+    await expect.poll(() => distance(page)).toBeGreaterThan(3)
+    await expect(page.locator('#overview')).toBeHidden()
 })
 
 test('depth scale reflects shallow and deep events and hides when depth is unavailable', async ({ page }) => {

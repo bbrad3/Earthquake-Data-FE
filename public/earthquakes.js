@@ -1,5 +1,5 @@
 import { createGlobe } from './threejs/interactiveModel.js'
-import { connectTools, feedReady, readSettings, showProfile, showProgress, showSelection } from './globeTools.js'
+import { connectTools, feedReady, formatNumber, readSettings, showProgress, showSelection, updateView } from './globeTools.js'
 
 const feedRoot = 'https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/'
 const feedButtons = document.querySelectorAll('[data-period]')
@@ -8,7 +8,6 @@ const table = document.querySelector('#results-table')
 const rows = table.querySelector('tbody')
 const tableScroll = document.querySelector('.table-scroll')
 const details = document.querySelector('#quake-details')
-const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
 const dateTime = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium', timeStyle: 'medium', hourCycle: 'h23', timeZone: 'UTC',
 })
@@ -21,7 +20,7 @@ let tabbableControl
 let earthquakeByRow
 let globe
 try {
-    globe = createGlobe(document.querySelector('#globe'), readSettings(), showProgress, showProfile)
+    globe = createGlobe(document.querySelector('#globe'), readSettings(), showProgress, updateView)
     connectTools(globe, clearSelection)
     tableScroll.removeAttribute('tabindex')
 } catch {
@@ -48,10 +47,6 @@ function readEarthquakes(feed) {
             time: Number.isFinite(properties.time) ? properties.time : Infinity,
         }]
     })
-}
-
-function formatNumber(value) {
-    return Number.isFinite(value) ? number.format(value) : '—'
 }
 
 function clearSelection() {
@@ -194,7 +189,7 @@ async function showEarthquakes(period) {
         }
         status.textContent = earthquakes.length === 0
             ? `No earthquakes were reported in the past ${period}.`
-            : `${number.format(earthquakes.length)} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past ${period}.`
+            : `${formatNumber(earthquakes.length)} ${earthquakes.length === 1 ? 'earthquake' : 'earthquakes'} in the past ${period}.`
     } catch {
         if (request.signal.aborted) return
         status.textContent = displayedPeriod
