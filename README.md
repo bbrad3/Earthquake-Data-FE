@@ -15,10 +15,16 @@ Serve the `public` directory with any static HTTP server. For example, run
 Open `http://localhost:8000` and select a time range. The globe requires
 WebGL. The table also works in browsers without WebGL.
 
-With WebGL, select an earthquake row to center and highlight it at the current
-zoom. Select the same row to clear the highlight. With a keyboard, Tab into the
+With WebGL, the first successful nonempty load of each range in a page session
+plays the events in timestamp order. Replay runs the current feed again.
+Drag or zoom to finish playback. Settings saves the playback mode, speed,
+plate boundaries and terrain detail on this device when storage is available.
+
+Select a row to stop playback and fly to the epicenter. The side profile shows
+the reported source depth on a labeled scale. Use Overview to pull back, or
+select the same row to clear the highlight. With a keyboard, Tab into the
 table, move with Up and Down or Home and End, and select or clear with Enter or
-Space. Tab leaves the table. Reduced motion centers the globe immediately.
+Space. Tab leaves the table. Reduced motion skips playback and centers selections immediately.
 
 Run the tests with Node 24. They use a fixed feed in Chromium.
 
@@ -31,9 +37,14 @@ Run the tests with Node 24. They use a fixed feed in Chromium.
 The globe uses [GMT Earth Relief](https://www.generic-mapping-tools.org/remote-datasets/earth-relief.html)
 (SRTM15+ v2.7, Tozer et al., 2019, six arc minutes, pixel registration).
 The local relief texture packs elevation, directional hillshade and a sea-level
-mask. Contours and exaggerated relief illustrate the terrain. Selecting a row
-plays illustrative waves whose timing and extent are independent of the event's
-physical propagation. Reduced motion skips the effect.
+mask. The shoreline mask uses [Natural Earth 1:10m land](https://www.naturalearthdata.com/downloads/10m-physical-vectors/10m-land/)
+via world-atlas. Contours and exaggerated relief illustrate terrain.
+
+The mint overlay uses Peter Bird's [PB2002 plate boundaries](https://doi.org/10.1029/2001GC000252),
+converted by Hugo Ahlenius, Nordpil, and contributors. The local coordinate
+arrays were extracted from the [tectonicplates GeoJSON](https://github.com/fraxen/tectonicplates/blob/master/GeoJSON/PB2002_boundaries.json)
+under the [Open Data Commons Attribution License](https://opendatacommons.org/licenses/by/1.0/).
+Playback compresses time. The short pulses mark event arrivals and carry no shaking-distance scale.
 
 ## Original project
 
