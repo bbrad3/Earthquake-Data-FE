@@ -68,7 +68,8 @@ function renderRows(earthquakes) {
             const date = new Date(time)
             const timeLabel = Number.isFinite(date.getTime()) ? `${dateTime.format(date)} UTC` : 'time unavailable'
             const magnitudeLabel = Number.isFinite(magnitude) ? `magnitude ${formatNumber(magnitude)}` : 'magnitude unavailable'
-            const name = `${place}, ${coordinates}, ${magnitudeLabel}, ${timeLabel}`
+            const depthLabel = Number.isFinite(depth) ? `depth ${formatNumber(depth)} km` : 'depth unavailable'
+            const name = `${place}, ${coordinates}, ${magnitudeLabel}, ${timeLabel}, ${depthLabel}`
             const occurrence = (nameCounts.get(name) ?? 0) + 1
             nameCounts.set(name, occurrence)
             const control = document.createElement('button')

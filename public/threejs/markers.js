@@ -7,6 +7,9 @@ export function markerSize(magnitude) {
 
 export function createMarkers(color, pixelRatio) {
     const material = new THREE.ShaderMaterial({
+        // The vertex shader hides far-side events. Depth testing would clip
+        // the inward edge of visible screen-space discs against the globe.
+        depthTest: false,
         depthWrite: false,
         transparent: true,
         uniforms: {

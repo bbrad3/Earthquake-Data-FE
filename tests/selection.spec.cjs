@@ -336,10 +336,11 @@ test('dragging interrupts a turn, follows the pointer and hides a quake on the f
     expect(await angleFrom(page, feature)).toBeGreaterThan(100)
 })
 
-test('the selected marker hides just beyond the edge of the globe at the farthest zoom', async ({ page }) => {
+test('a large selected marker stays whole until it crosses the horizon at far zoom', async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 1200 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const feature = quake('Gulf of Guinea', 0, 0, 100)
+    feature.properties.mag = 6
     await openApp(page, { weekFeatures: [feature] })
     await load(page, 'Week', 1)
     await selectControl(page, feature).click()
@@ -352,14 +353,17 @@ test('the selected marker hides just beyond the edge of the globe at the farthes
 
     // At this distance, the quake's surface location passes out of view at 80.4 degrees.
     let angle = 0
-    for (const [target, visible] of [[78, true], [85, false]]) {
+    const centered = await drawnMarkers(page, feature)
+    expectPinkAtQuake(centered)
+    for (const [target, visible] of [[60, true], [78, true], [85, false]]) {
         await page.mouse.move(x, y)
         await page.mouse.down()
         await page.mouse.move(x + (target - angle) / 360 * canvas.height, y, { steps: 4 })
         await page.mouse.up()
         await expect.poll(async () => Math.abs(await angleFrom(page, feature) - target)).toBeLessThan(0.5)
         const { pink } = await drawnMarkers(page, feature)
-        if (visible) expect(pink.count).toBeGreaterThan(0)
+        // Allow subpixel rasterization differences as the disc moves.
+        if (visible) expect(pink.count).toBeGreaterThanOrEqual(centered.pink.count * 0.9)
         else expect(pink.count).toBe(0)
         await expect(page.locator('tbody tr')).toHaveCSS('background-color', 'rgb(255, 214, 232)')
         angle = target
@@ -407,7 +411,7 @@ test('co-located earthquakes have distinct accessible names, including missing t
     const tree = await page.locator('tbody').ariaSnapshot()
     const names = [...tree.matchAll(/button "([^"]+)"/g)].map(match => match[1])
     expect(new Set(names).size).toBe(sameLocation.length)
-    await expect(controls.nth(0)).toHaveAccessibleName(/magnitude 2\.4.*20:15:00.*UTC/)
+    await expect(controls.nth(0)).toHaveAccessibleName(/magnitude 2\.4.*20:15:00.*UTC, depth 12 km/)
     await expect(controls.nth(1)).toHaveAccessibleName(/magnitude 2\.4.*20:05:00.*UTC/)
     await expect(controls.nth(2)).toHaveAccessibleName(/magnitude 2\.4.*time unavailable/)
     await expect(controls.nth(3)).toHaveAccessibleName(/magnitude 2\.4.*time unavailable/)

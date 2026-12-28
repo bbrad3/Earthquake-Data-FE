@@ -102,8 +102,7 @@ body {
     width: 7px;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: #ffad42;
-    border: 1px solid #0e161f;
+    background: radial-gradient(circle closest-side, #ffad42 70%, #0e161f 85%, transparent);
 }
 
 .legend span:nth-child(2) i { width: 11px; }
